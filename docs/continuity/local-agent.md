@@ -174,8 +174,10 @@ Telegram real. (O primeiro limite é tratado na seção seguinte.)
 ## Estado "Parando" no painel (30/11/2026)
 
 **Branch** `codex/panel-stopping-state` (worktree `F:\projetos\promo_bot_stopping`), de `origin/main` em
-`b426ced2f76a6996c40d2c503a2e5c61584e6b9e`. **Sem merge, sem deploy, sem migration.** O painel continua
-ligado ao processo de demonstração; o agente não mudou e o protocolo não ganhou campos.
+`b426ced2f76a6996c40d2c503a2e5c61584e6b9e`. [PR #22](https://github.com/Lipe-meira/promo_bot/pull/22), Draft;
+código publicado em `8199d3c3746ec33a6d9789c3bdd31e691704be32` e confirmado no remoto (branch em
+`829020cf04ec1fc3796f49d0765e9fd84398775a`) antes desta linha. **Sem merge, sem deploy, sem migration.** O
+painel continua ligado ao processo de demonstração; o agente não mudou e o protocolo não ganhou campos.
 
 - API: o `stop` não expira enquanto o agente fica em contato (silêncio de até 12 s); o `start` mantém os 30 s.
   O silêncio é avaliado antes de o relatório renovar o contato, então um `stop` antigo não volta depois dele.
@@ -205,6 +207,15 @@ identidade sintética, agente e processo reais.
 
 **Não executado:** painel num navegador (o cartão foi testado só em jsdom com API falsa), Clerk, API pela
 internet, suíte raiz do bot (nada em `src/promo_bot` mudou).
+
+**Atenção, trabalho sobreposto:** o [PR #21](https://github.com/Lipe-meira/promo_bot/pull/21) (Draft,
+`codex/agent-stop-confirm`, `4bf633cfc37e92af3e130c383115bf00d5943515`, CI verde), aberto em 27/11, trata o
+mesmo problema. Só foi percebido depois de o #22 estar aberto. **Integrar apenas um dos dois; a escolha é do
+dono.** Diferenças, pela leitura do diff (o #21 não foi executado aqui):
+
+- #21: o `stop` nunca expira, então "parando" volta após uma reconexão; em troca, um `stop` não recebido é
+  executado quando o agente voltar. A API recusa `start` durante a parada (409 `AGENT_STOPPING`).
+- #22: o `stop` antigo é esquecido após um silêncio; a API ainda aceita `start` durante a parada.
 
 **Implantação, quando autorizada:** API e web; sem migration e sem atualizar o agente. Com só um dos dois, o
 painel não quebra, mas o comportamento completo não aparece: web antiga ainda habilita **Iniciar** durante a

@@ -93,6 +93,8 @@ do código, a ordem é: aplicar a `0003` no Neon (ver
   acima de 12 s.
 - Enquanto um agente conectado não confirma a parada, o painel continua em **parando**, sem prazo. A saída é
   **Remover agente** ou encerrar o agente no PC.
+- O painel desabilita **Iniciar** durante a parada, mas a API ainda aceita um `start` (por exemplo, de uma aba
+  desatualizada): ele substitui o `stop` pendente e o painel deixa de mostrar **parando**.
 - O painel pode levar até cerca de 12 s para perceber que um agente morreu sem se despedir.
 - Enquanto o agente roda (ou o Dashboard está visível), há chamadas a cada 3 s: a API e o banco **não
   entram em repouso**. Confira a cota dos planos gratuitos do Render e do Neon antes de deixá-lo ligado
