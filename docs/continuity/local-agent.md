@@ -164,7 +164,51 @@ sozinho em 7,2 s, sem ser forçado; a mensagem em andamento concluiu e as outras
 
 **Limites:** a API descarta comandos após 30 s, então numa parada longa o painel volta a mostrar "em execução" até o
 processo sair; fechar a janela continua matando na hora. **Não verificado:** painel e API reais com o agente novo,
-Telegram real.
+Telegram real. (O primeiro limite é tratado na seção seguinte.)
+
+**Merge:** o [PR #20](https://github.com/Lipe-meira/promo_bot/pull/20) foi integrado à `main` em 27/11/2026
+(16:19 UTC) no commit `b426ced2f76a6996c40d2c503a2e5c61584e6b9e`, a partir de
+`d19a9f04f1c442f57c9557a852f40b27753a2a5e`. Os checks do PR e o `bot-root` da `main` passaram. Isso substitui o
+"Draft, sem merge" acima. Implantação não verificada neste registro.
+
+## Estado "Parando" no painel (30/11/2026)
+
+**Branch** `codex/panel-stopping-state` (worktree `F:\projetos\promo_bot_stopping`), de `origin/main` em
+`b426ced2f76a6996c40d2c503a2e5c61584e6b9e`. **Sem merge, sem deploy, sem migration.** O painel continua
+ligado ao processo de demonstração; o agente não mudou e o protocolo não ganhou campos.
+
+- API: o `stop` não expira enquanto o agente fica em contato (silêncio de até 12 s); o `start` mantém os 30 s.
+  O silêncio é avaliado antes de o relatório renovar o contato, então um `stop` antigo não volta depois dele.
+- Painel: com `stop` pendente, mostra "parando" e desabilita os dois botões (antes **Iniciar** ficava
+  habilitado). Sem contato, "Agente desconectado" e "desconhecido", como antes.
+- Regras e limites em [LOCAL_AGENT](../LOCAL_AGENT.md#limites).
+
+| Verificação (Windows, dados sintéticos) | Resultado |
+| --- | --- |
+| API: lock, `ruff`, `mypy`, `openapi --check` | limpos |
+| API: `pytest` sem banco / `-m postgres` (descartável, migrations reais) | 268 / 138 passed |
+| Web: `check:api`, `typecheck`, `vitest`, `next build` com valores sintéticos | limpos; 165 passed |
+| Agente (inalterado; medido na base, antes da mudança) | 66 passed |
+| Mutações (4 na API, 2 no painel) | cada uma faz testes falharem |
+
+Os testes novos da API simulam o tempo recuando os horários no banco. Os de parada pendente além de 30 s e os
+dois do painel falharam antes da correção; os de perda de contato, silêncio curto e prazo do `start` já
+passavam e guardam o comportamento preservado.
+
+**Ensaio com relógio real** (roteiro temporário, não versionado): API em `127.0.0.1`, PostgreSQL descartável,
+identidade sintética, agente e processo reais.
+
+- Processo que leva 45 s: `stop` pendente por 48,0 s e então confirmado como parado.
+- Contato cortado (simulado no cliente) durante a parada: desconectado e desconhecido cerca de 10 s depois;
+  ao voltar após o prazo, o `stop` antigo não voltou e o painel receberia "em execução" por uns 6 s, até a saída.
+- Agentes dos PRs #16 e #17, sem alteração: duas rodadas de `start`/`stop` confirmadas contra a API nova.
+
+**Não executado:** painel num navegador (o cartão foi testado só em jsdom com API falsa), Clerk, API pela
+internet, suíte raiz do bot (nada em `src/promo_bot` mudou).
+
+**Implantação, quando autorizada:** API e web; sem migration e sem atualizar o agente. Com só um dos dois, o
+painel não quebra, mas o comportamento completo não aparece: web antiga ainda habilita **Iniciar** durante a
+parada, e API antiga volta a "em execução" após 30 s.
 
 ## Pendências
 

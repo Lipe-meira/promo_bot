@@ -20,7 +20,11 @@ Painel (navegador) ──Clerk──▶ API ◀──token do agente── promo
 - Se a própria API não responder ao painel em 10 s, ele também passa a **desconhecido** e continua
   tentando. Uma resposta HTTP cortada ou inválida conta para o agente como falta de contato.
 - Com o agente desconectado a API recusa comandos (409): nada fica na fila para rodar mais tarde. Um
-  comando não concluído em 30 s é descartado.
+  `start` não concluído em 30 s é descartado.
+- Um `stop` não expira enquanto o agente continuar em contato: fica pendente até o agente confirmá-lo. O
+  painel mostra **parando**, com **Iniciar** e **Parar** desabilitados, e só mostra **parado** depois da
+  confirmação. Se o contato se perder, mostra **Agente desconectado**; passados os 30 s, esse `stop` não é
+  reenviado quando o agente voltar.
 
 ## Pareamento
 
@@ -83,8 +87,12 @@ do código, a ordem é: aplicar a `0003` no Neon (ver
 ## Limites
 
 - Só Windows, em primeiro plano: não é serviço, não inicia com o sistema. Fechar a janela encerra tudo.
-- A API descarta um comando não concluído em 30 s, menos que o prazo de parada. Numa parada demorada o painel
-  mostra "Parando…" por até 30 s e depois "em execução", com **Parar** habilitado, até o processo sair.
+- Se o contato cair por mais de 12 s durante uma parada pedida há mais de 30 s, o pedido é esquecido pela API.
+  Quando o agente volta, com o processo ainda saindo, o painel mostra "em execução", com **Parar** habilitado,
+  até a saída. Pedir de novo não reinicia o prazo do agente. Vale também para uma espera por limite de chamadas
+  acima de 12 s.
+- Enquanto um agente conectado não confirma a parada, o painel continua em **parando**, sem prazo. A saída é
+  **Remover agente** ou encerrar o agente no PC.
 - O painel pode levar até cerca de 12 s para perceber que um agente morreu sem se despedir.
 - Enquanto o agente roda (ou o Dashboard está visível), há chamadas a cada 3 s: a API e o banco **não
   entram em repouso**. Confira a cota dos planos gratuitos do Render e do Neon antes de deixá-lo ligado
