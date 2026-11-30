@@ -97,6 +97,56 @@ describe("local agent card", () => {
     expect(sent().map((call) => call.body)).toEqual([{ action: "start" }, { action: "stop" }]);
   });
 
+  it("shows a pending stop as stopping, with both buttons off, until the agent confirms", async () => {
+    api.setAgent(workspaceId, {
+      paired: true,
+      connected: true,
+      process_state: "running",
+      pending_action: "stop",
+    });
+    card();
+
+    expect(await screen.findByText("parando")).toBeVisible();
+    expect(screen.queryByText("em execução")).toBeNull();
+    expect(start()).toBeDisabled();
+    expect(stop()).toBeDisabled();
+
+    // Reported as stopped but the command not yet confirmed: still not "parado".
+    api.setAgent(workspaceId, { process_state: "stopped" });
+    const reads = api.calls.length;
+    await waitFor(() => expect(api.calls.length).toBeGreaterThan(reads + 2));
+    expect(screen.getByText("parando")).toBeVisible();
+    expect(screen.queryByText("parado")).toBeNull();
+    expect(start()).toBeDisabled();
+
+    api.setAgent(workspaceId, { pending_action: null });
+    expect(await screen.findByText("parado")).toBeVisible();
+    expect(screen.queryByText(/parando/i)).toBeNull();
+    expect(start()).toBeEnabled();
+    expect(stop()).toBeDisabled();
+    expect(sent()).toHaveLength(0);
+  });
+
+  it("says disconnected, not stopping or stopped, when contact is lost during a stop", async () => {
+    api.setAgent(workspaceId, {
+      paired: true,
+      connected: true,
+      process_state: "running",
+      pending_action: "stop",
+    });
+    card();
+    expect(await screen.findByText("parando")).toBeVisible();
+
+    api.setAgent(workspaceId, { connected: false, process_state: "unknown", pending_action: null });
+
+    expect(await screen.findByText("Agente desconectado")).toBeVisible();
+    expect(screen.getByText("desconhecido")).toBeVisible();
+    expect(screen.queryByText(/parando/i)).toBeNull();
+    expect(screen.queryByText("parado")).toBeNull();
+    expect(start()).toBeDisabled();
+    expect(stop()).toBeDisabled();
+  });
+
   it("sends one request for a double click", async () => {
     api.setAgent(workspaceId, { paired: true, connected: true, process_state: "stopped" });
     card(60_000);

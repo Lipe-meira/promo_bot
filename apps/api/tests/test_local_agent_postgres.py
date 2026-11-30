@@ -290,6 +290,109 @@ async def test_a_command_not_taken_in_time_is_dropped(
     assert (await sync(client, agent))["command"] is None
 
 
+# --- a stop that takes longer than the deadline -------------------------------------------
+
+# The command was issued longer ago than its 30 s deadline; the agent's contact is untouched.
+PAST_THE_DEADLINE = "UPDATE agents SET command_issued_at = now() - interval '45 seconds'"
+CONTACT_LOST = "UPDATE agents SET last_seen_at = now() - interval '20 seconds'"
+
+
+async def stopping_agent(
+    client: httpx.AsyncClient, engine: AsyncEngine, url: str, headers: dict[str, str]
+) -> tuple[dict[str, str], dict[str, Any]]:
+    """A connected agent that took a stop more than 30 s ago and has not confirmed it."""
+
+    agent = await connected_agent(client, url, headers)
+    await sync(client, agent, "running")
+    await command(client, url, headers, "stop")
+    delivered = (await sync(client, agent, "running"))["command"]
+    await execute(engine, PAST_THE_DEADLINE)
+    return agent, delivered
+
+
+async def test_a_stop_stays_pending_past_the_deadline_while_the_agent_is_connected(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    headers, url = await setup(client, engine, make_token)
+    agent, delivered = await stopping_agent(client, engine, url, headers)
+
+    waiting = await view(client, url, headers)
+    redelivered = await sync(client, agent, "running")
+    clicked_again = await command(client, url, headers, "stop")
+
+    assert (waiting["connected"], waiting["pending_action"]) == (True, "stop")
+    assert waiting["process_state"] == "running"
+    assert redelivered["command"] == delivered
+    assert clicked_again.json()["pending_action"] == "stop"
+    assert (await sync(client, agent, "running"))["command"] == delivered  # no second command
+
+
+async def test_only_the_agents_confirmation_ends_a_long_stop(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    headers, url = await setup(client, engine, make_token)
+    agent, delivered = await stopping_agent(client, engine, url, headers)
+
+    # A report that does not name the command is not a confirmation, even saying "stopped".
+    await sync(client, agent, "stopped")
+    unconfirmed = await view(client, url, headers)
+    confirmed = await sync(client, agent, "stopped", completed_command_id=delivered["id"])
+
+    assert unconfirmed["pending_action"] == "stop"
+    assert confirmed["command"] is None
+    body = await view(client, url, headers)
+    assert (body["process_state"], body["pending_action"]) == ("stopped", None)
+
+
+async def test_a_long_stop_is_dropped_when_contact_is_lost(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    headers, url = await setup(client, engine, make_token)
+    agent, _ = await stopping_agent(client, engine, url, headers)
+    await execute(engine, CONTACT_LOST)
+
+    lost = await view(client, url, headers)
+    back = await sync(client, agent, "running")
+
+    assert (lost["connected"], lost["process_state"], lost["pending_action"]) == (
+        False,
+        "unknown",
+        None,
+    )
+    assert back["command"] is None  # never run late, after a silence
+    body = await view(client, url, headers)
+    assert (body["connected"], body["pending_action"]) == (True, None)
+
+
+async def test_a_short_silence_within_the_deadline_does_not_drop_a_stop(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    headers, url = await setup(client, engine, make_token)
+    agent = await connected_agent(client, url, headers)
+    await sync(client, agent, "running")
+    await command(client, url, headers, "stop")
+    await execute(engine, CONTACT_LOST)
+
+    back = await sync(client, agent, "running")
+
+    assert back["command"]["action"] == "stop"
+
+
+async def test_a_start_keeps_its_deadline_even_with_the_agent_connected(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    headers, url = await setup(client, engine, make_token)
+    agent = await connected_agent(client, url, headers)
+    await command(client, url, headers, "start")
+    await sync(client, agent)
+    await execute(engine, PAST_THE_DEADLINE)
+
+    body = await view(client, url, headers)
+
+    assert (body["connected"], body["pending_action"]) == (True, None)
+    assert (await sync(client, agent))["command"] is None
+
+
 async def test_an_agent_that_says_goodbye_is_disconnected_at_once(
     client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
 ) -> None:

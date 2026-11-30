@@ -34,7 +34,8 @@ from promo_api.schemas import (
 POLL_INTERVAL_SECONDS = 3
 #: An agent silent for longer than this is shown as disconnected (four missed calls).
 OFFLINE_AFTER = timedelta(seconds=12)
-#: A command the agent did not complete within this time is dropped, never executed late.
+#: A command the agent did not complete within this time is dropped, never executed late. The one
+#: exception is a stop while the agent stays in contact (see `_pending`).
 COMMAND_TTL = timedelta(seconds=30)
 PAIRING_CODE_TTL = timedelta(minutes=10)
 
@@ -97,6 +98,19 @@ async def _load(
     return None if row is None else (row[0], row[1], row[2])
 
 
+def _pending(agent: Agent, connected: bool, fresh: bool) -> str | None:
+    """The command still waiting for the agent.
+
+    A start has a deadline. A stop also has one, but it does not run out while the agent stays in
+    contact: the process may take longer than that to leave, and until the agent confirms it the
+    stop is neither done nor forgotten.
+    """
+
+    if fresh or (connected and agent.command_action == "stop"):
+        return agent.command_action
+    return None
+
+
 def _status(workspace_id: UUID, loaded: tuple[Agent, bool, bool] | None) -> AgentStatusOut:
     agent, connected, fresh = loaded if loaded is not None else (None, False, False)
     # A report from a silent agent says nothing about now.
@@ -107,7 +121,7 @@ def _status(workspace_id: UUID, loaded: tuple[Agent, bool, bool] | None) -> Agen
             "paired": agent is not None,
             "connected": connected,
             "process_state": live.process_state if live else "unknown",
-            "pending_action": live.command_action if live and fresh else None,
+            "pending_action": _pending(live, connected, fresh) if live else None,
             "last_seen_at": agent.last_seen_at if agent else None,
             "last_event": live.last_event if live else None,
         }
@@ -207,7 +221,7 @@ async def send_command(
     if not connected:
         await session.rollback()
         raise ApiError(409, "AGENT_OFFLINE", "The agent is not connected.")
-    pending = agent.command_action if fresh else None
+    pending = _pending(agent, connected, fresh)
     target = "running" if action == "start" else "stopped"
     # Already asked, or already so with nothing else on the way: a repeated click adds nothing.
     if not (pending == action or (pending is None and agent.process_state == target)):
@@ -225,12 +239,14 @@ async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyn
     if loaded is None:
         await session.rollback()
         raise invalid_agent_token()
-    agent, _, fresh = loaded
+    agent, connected, fresh = loaded
+    # Judged before this report renews the contact: after a silence, an old stop is dropped.
+    pending = _pending(agent, connected, fresh)
     agent.process_state = report.process_state
     agent.last_event = report.last_event
     agent.last_seen_at = None if report.closing else func.now()
     # Completing an older command never clears a newer one.
-    if report.closing or not fresh or report.completed_command_id == agent.command_id:
+    if report.closing or pending is None or report.completed_command_id == agent.command_id:
         agent.command_action = None
         agent.command_issued_at = None
     command = None
