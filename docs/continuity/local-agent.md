@@ -213,3 +213,24 @@ agente, processo falso, leituras do painel por HTTP):
 3. Decidir sobre a cota dos planos gratuitos antes de manter o agente ligado (consultas a cada 3 s).
 4. Antes do bot real: ver [LOCAL_AGENT](../LOCAL_AGENT.md#antes-de-ligar-o-bot-real) (parada ordenada pronta
    no bot e no agente; faltam configuração no PC e estado de conexão).
+
+## Implantação de `a638b0b` no piloto (02/12 e 03/12/2026)
+
+**Autorizado pelo proprietário:** publicar `a638b0bd0a129ca8e281cf3ad5d5a8024a453a80` (merge do PR #21), API
+antes do painel, sem migration no Neon e sem ligar o bot real. O PR #22 segue Draft, sem merge.
+
+- **API (`promo-api-dev`, Render):** a branch do serviço `codex/saas-backend-render-neon-prep` avançou por
+  fast-forward de `bbcda20` para `a638b0b`; `render.yaml`, migrations e dependências da API iguais. O deploy
+  foi manual, feito pelo proprietário, que informou `a638b0b` como `Deploy succeeded | Live`. O painel do
+  Render não foi acessado pelo agente. Em 03/12, `/healthz` e `/readyz` responderam 200.
+- **Painel (`promo-bot-dev.vercel.app`):** publicado em 02/12 pela CLI; o domínio aponta para
+  `dpl_JAAJSzDrH63NB1AqMwd5pN8yzb9y` (rollback: `dpl_CSP4CJE7GhxNKvhfQnVgiuWJvrXU`, `bbcda20`). Conferência de
+  03/12: 419 arquivos enviados, todos iguais aos versionados em `a638b0b` (357 byte a byte, 62 só com fim de
+  linha CRLF); só `.gitignore` não foi enviado. Os 49 arquivos de `apps/web` estão incluídos.
+- **Proteção:** Vercel Authentication em todos os deployments; pedidos anônimos a `/`, `/sign-in` e
+  `/dashboard` recebem 302 para o login. Datas das variáveis de ambiente anteriores à publicação.
+- **Desvio pendente:** há um *Protection Bypass for Automation* criado em 02/12 às 12:57:32 UTC, no momento em
+  que uma sessão do agente executou `vercel curl` para inspecionar o deployment. Antes não havia nenhum. Não
+  removido: aguarda decisão do proprietário. Não usar `vercel curl` neste projeto.
+- **Não executado:** teste autenticado no navegador (Iniciar → Parando → Parado) com o agente de demonstração;
+  fica com o proprietário. Nenhuma migration; bot real não ligado.
