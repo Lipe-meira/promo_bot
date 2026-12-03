@@ -229,8 +229,11 @@ antes do painel, sem migration no Neon e sem ligar o bot real. O PR #22 segue Dr
   linha CRLF); só `.gitignore` não foi enviado. Os 49 arquivos de `apps/web` estão incluídos.
 - **Proteção:** Vercel Authentication em todos os deployments; pedidos anônimos a `/`, `/sign-in` e
   `/dashboard` recebem 302 para o login. Datas das variáveis de ambiente anteriores à publicação.
-- **Desvio pendente:** há um *Protection Bypass for Automation* criado em 02/12 às 12:57:32 UTC, no momento em
-  que uma sessão do agente executou `vercel curl` para inspecionar o deployment. Antes não havia nenhum. Não
-  removido: aguarda decisão do proprietário. Não usar `vercel curl` neste projeto.
+- **Desvio resolvido (03/12):** o *Protection Bypass for Automation* criado em 02/12 às 12:57:32 UTC (09:57
+  local), no momento em que uma sessão do agente executou `vercel curl`, foi revogado com autorização do
+  proprietário, sem gerar substituto e sem exibir o segredo. Era o único; o projeto ficou com zero. A proteção
+  continuou igual (`ssoProtection.deploymentType = all`). Depois da revogação, uma visita anônima a
+  `/dashboard` recebeu 302 para `vercel.com/sso-api` e terminou na página `Login – Vercel`. O segredo antigo
+  não foi testado contra o site. Não usar `vercel curl` neste projeto.
 - **Não executado:** teste autenticado no navegador (Iniciar → Parando → Parado) com o agente de demonstração;
   fica com o proprietário. Nenhuma migration; bot real não ligado.
