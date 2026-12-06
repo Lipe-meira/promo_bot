@@ -119,6 +119,12 @@ promo-agent run  ── estado do Telegram + lista de canais (só nomes) ──�
   trata como desconectado e pede um novo login.
 - O login pode ser feito com `promo-agent run` em andamento: o agente percebe o arquivo novo em até 30 s.
   Dois logins (ou um login e um logout) ao mesmo tempo são recusados.
+- **Trocar de conta com o agente rodando:** ao perceber a sessão nova, o agente passa a avisar a API, em cada
+  relatório (`chats_stale`), que os nomes guardados lá podem ser de outra conta, e a API os apaga na hora. O
+  estado continua **Conectado ao Telegram**, porque a conta nova está conectada; o painel mostra "Aguardando a
+  lista de canais da conta conectada no PC…" até a lista nova chegar, mesmo que o Telegram mande esperar
+  (`FloodWait`) antes de listar. O aviso só para quando a API guarda uma lista lida da conta atual. O mesmo vale
+  para um agente que acaba de iniciar: a conta pode ter mudado enquanto ele estava parado.
 
 ### O que o painel mostra
 
@@ -151,8 +157,10 @@ Canais do Telegram** o seletor mostra o mesmo selo com a instrução do que faze
   tipo e se é privado. Títulos são normalizados (NFC, sem controles nem marcadores bidirecionais, 64
   caracteres) e exibidos como texto, nunca como HTML.
 - **Os nomes só existem enquanto o agente informa Telegram conectado.** São apagados quando ele informa
-  desconectado, no novo pareamento (outro PC pode ter outra conta) e ao remover o agente. Com o agente
-  silencioso por mais de 12 s a API responde `agent_offline` e **não devolve nomes**, mesmo que ainda existam.
+  desconectado, quando ele informa `chats_stale` (troca de conta, ver acima), no novo pareamento (outro PC pode
+  ter outra conta) e ao remover o agente. Com o agente silencioso por mais de 12 s a API responde `agent_offline`
+  e **não devolve nomes**, mesmo que ainda existam. `connected` com lista vazia e `refreshed_at` nulo significa
+  "ainda não li"; só `refreshed_at` preenchido com lista vazia significa "a conta não tem canais".
 - O agente só escreve na lista do **próprio workspace**: o token é o endereço, não há id de workspace no corpo.
   O painel só lê com sessão Clerk e participação no workspace (404 para o de outra pessoa).
 - O pedido de atualização vale 5 min e só é aceito com agente conectado **e** Telegram conectado (409

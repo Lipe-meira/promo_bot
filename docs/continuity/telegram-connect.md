@@ -18,8 +18,10 @@ Merge, deploy, migration em banco real e teste com a conta real do Telegram aind
 | `c0e5254` | `feat(api)`: migration `0004`, estado do Telegram, lista de canais, rotas, limite de corpo próprio, `openapi.json` |
 | `2e3b5d3` | `feat(agent)`: `telegram login/logout/status`, DPAPI, QR, monitor, porta Telethon, entrega da lista |
 | `e4fa4bb` | `feat(web)`: seletor por nome, selo dos estados, cliente tipado, mensagens |
+| `352e275` | testes que fecham as lacunas das mutações; documentação; primeiro checkpoint |
+| `73d6457` | docs: publicação da branch e do PR #23 (feito pelo proprietário) |
+| `510e4da` | `fix`: retirar a lista da conta anterior assim que o agente percebe a troca (ver abaixo) |
 
-O commit `352e2757` fecha as lacunas de testes encontradas na validação local e inclui o primeiro checkpoint.
 Consulte o PR para o SHA atual da branch.
 
 ## Decisões
@@ -46,11 +48,11 @@ Consulte o PR para o SHA atual da branch.
 | Verificação | Resultado |
 | --- | --- |
 | `apps/api`: lock, `ruff format`, `ruff check`, `mypy`, `openapi --check` | limpos |
-| `apps/api`: `pytest` sem banco | 291 passed |
-| `apps/api`: `pytest -m postgres` (contêiner PostgreSQL descartável, migrations reais) | 172 passed |
+| `apps/api`: `pytest` sem banco | 292 passed |
+| `apps/api`: `pytest -m postgres` (contêiner PostgreSQL descartável, migrations reais) | 177 passed |
 | `apps/agent`: lock, `ruff format`, `ruff check`, `mypy` strict | limpos |
-| `apps/agent`: `pytest` completo (processo de demonstração real, Job Object, DPAPI, API falsa em loopback) | 196 passed |
-| `apps/web`: `check:api`, `tsc`, `vitest`, `next build` com valores sintéticos | limpos; 201 passed |
+| `apps/agent`: `pytest` completo (processo de demonstração real, Job Object, DPAPI, API falsa em loopback) | 205 passed |
+| `apps/web`: `check:api`, `tsc`, `vitest`, `next build` com valores sintéticos | limpos; 206 passed |
 | Raiz: `uv lock --check --offline`, `ruff format --check`, `ruff check`, `mypy src` | limpos |
 | Raiz: `pytest -m "not live and not browser"` | 1593 passed |
 
@@ -81,10 +83,56 @@ em DPAPI e do Telegram simulado, e confere que **nenhum segredo chega à API**.
 **TDD:** testes escritos antes do código no painel (22 falhando antes do componente). Na API e no agente os testes
 acompanharam o código; o renderizador de QR teve mutação própria. Isso não é TDD estrito e fica registrado.
 
+## Troca de conta com o agente rodando (follow-up do PR #23)
+
+**Defeito anotado no Draft:** ao trocar a conta do Telegram com o agente rodando, a conta nova autentica e o estado
+continua `connected`; se o Telegram manda esperar (`FloodWait`) antes de listar, a API seguia com os canais da conta
+anterior, pois só apagava a lista ao receber um estado não conectado ou ao gravar a lista nova.
+
+**Correção (`510e4da`):**
+
+- **Agente:** o monitor guarda se a API tem uma lista lida da conta **atual** (`_stored`). Fica falso ao iniciar (a
+  conta pode ter mudado com o agente parado), a cada troca de conta e quando o estado deixa de ser `connected`;
+  vira verdadeiro só quando a API **guardou** uma leitura (`delivered`, não só lida). Enquanto falso, todo relatório
+  leva `chats_stale: true`. Uma entrega em andamento da conta antiga que termina depois da troca não conta, e uma
+  lista recusada pela API (422) também não.
+- **API:** `AgentSync.chats_stale` (booleano estrito, ausente = falso). A API apaga os nomes e `chats_refreshed_at`,
+  **sem mexer no estado** (a conta nova pode estar conectada) e **sem cancelar** um clique em "Atualizar lista" já
+  feito: a conta nova o responde. Não exige migration.
+- **Painel:** `connected` com lista vazia e `refreshed_at` nulo mostra "Aguardando a lista de canais da conta
+  conectada no PC…" em vez de "A conta não participa de nenhum canal" (que também era dito, sem base, no primeiro
+  login). Achado a mais: um destino marcado na lista antiga continuava armado depois de ela sumir; agora a escolha é
+  julgada contra a lista na tela, como já era a das origens.
+- **Compatibilidade:** o campo novo só vale para agente e API **desta branch** (a API recusa campos extras); nada
+  mudou na ordem de implantação (`0004` → API → web → agente novo).
+
+**Aceito de propósito:** a cada início do agente a lista some por alguns segundos até a primeira leitura; e uma
+oscilação `unreachable → connected` entre dois relatórios também a retira por instantes. Nos dois casos o erro é
+para o lado seguro (nenhum nome de outra conta na tela) e a leitura seguinte devolve a lista.
+
+**Testes (Telegram simulado):** monitor (6 novos: início, troca com listagem segurada por `FloodWait`, entrega
+atrasada da conta antiga, lista recusada, perda de conexão, leitura falha da mesma conta); runner, cliente e
+contrato (campo só enquanto verdadeiro, ordem "avisa e depois entrega"); API sem banco (booleano estrito) e com
+PostgreSQL descartável (5 novos: apaga, continua conectado e volta com a lista nova; relatório sem o campo mantém a
+lista; campo sem estado do Telegram; clique de atualização preservado; isolamento entre workspaces); painel (5 novos:
+aguardando × conta sem canais, troca de conta com a lista antiga saindo da tela e a nova entrando, escolha
+descartada, linha única de espera); integração (`test_switching_account_with_the_agent_running…`: supervisor real e
+processo de demonstração rodando durante a troca, o processo não é tocado).
+
+**Mutações** (harness temporário, não versionado): API 6, agente 9, painel 5. Todos morreram, exceto um equivalente
+no painel (a guarda de `saveDestination`, inalcançável porque o botão já fica desabilitado; o mutante do botão
+morre). Dois deslizes meus no harness, corrigidos: o script do Postgres roda `-m postgres` e desselecionou o teste
+offline (o mutante "booleano não estrito" parecia sobreviver até rodar a suíte offline também), e um padrão de
+mutante errado, que o próprio harness acusou como "bad pattern".
+
+**Não executado:** os mesmos itens da seção abaixo. Em especial, a troca de conta **real** (Telethon, `FloodWait`
+verdadeiro) não foi observada; o agente e a API foram exercitados cada um contra o contrato do outro (`openapi.json`),
+sem um roteiro único com os dois processos reais.
+
 ## Raiz
 
-`pytest -m "not live and not browser"`: **1593 passed**, 5 deselected, 6 warnings (11 min 25 s), sem banco nem
-credencial reais. `git diff --check` limpo (só os avisos de fim de linha LF/CRLF do Git no Windows). Nada de
+`pytest -m "not live and not browser"`: **1593 passed**, 5 deselected, 6 warnings (12 min 04 s na última rodada,
+em `510e4da`), sem banco nem credencial reais. `git diff --check` limpo (só os avisos de fim de linha LF/CRLF do Git no Windows). Nada de
 `src/promo_bot` foi alterado nesta tarefa; a suíte raiz foi rodada por ser a referência do projeto.
 
 ## Não executado
@@ -111,5 +159,6 @@ credencial reais. `git diff --check` limpo (só os avisos de fim de linha LF/CRL
 - Antes do deploy: ordem `0004` → API → web → agente novo; a API antiga funciona com o banco novo, e um agente
   antigo aparece como "Telegram desconectado".
 
-**Próximo passo:** concluir a revisão e conferir o CI do PR #23. Depois, confirmar com o proprietário
+**Próximo passo:** concluir a revisão e conferir o CI do PR #23 (o ponto "troca de conta" do Draft está
+fechado em `510e4da`). Depois, confirmar com o proprietário
 a política de retenção dos nomes dos canais e decidir a migration, o deploy e o primeiro teste real do piloto.
