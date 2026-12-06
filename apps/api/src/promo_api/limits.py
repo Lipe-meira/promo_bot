@@ -8,10 +8,16 @@ Legitimate payloads are a few hundred bytes; the limit leaves ample room.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 MAX_BODY_BYTES = 16 * 1024
+#: The one route that carries a list: the channels the paired PC reads (up to 500 names). It is
+#: reached by an agent's token, but, like every body, it is read before that token is checked.
+AGENT_CHATS_PATH = "/v1/agent/telegram-chats"
+MAX_AGENT_CHATS_BODY_BYTES = 192 * 1024
+ROUTE_LIMITS: Mapping[str, int] = {AGENT_CHATS_PATH: MAX_AGENT_CHATS_BODY_BYTES}
 
 _REFUSAL = json.dumps(
     {"error": {"code": "PAYLOAD_TOO_LARGE", "message": "The request body is too large."}}
@@ -31,16 +37,24 @@ class _BodyTooLarge(Exception):
 class BodySizeLimit:
     """Pure ASGI middleware: 413 when the body is, or grows past, `max_bytes`."""
 
-    def __init__(self, app: ASGIApp, *, max_bytes: int = MAX_BODY_BYTES) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        max_bytes: int = MAX_BODY_BYTES,
+        route_limits: Mapping[str, int] = ROUTE_LIMITS,
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.route_limits = route_limits
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
 
-        if self._declared_length(scope) > self.max_bytes:
+        limit = self.route_limits.get(scope["path"], self.max_bytes)
+        if self._declared_length(scope) > limit:
             await self._refuse(send)
             return
 
@@ -53,7 +67,7 @@ class BodySizeLimit:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_bytes:
+                if received > limit:
                     exceeded = True
                     raise _BodyTooLarge
             return message

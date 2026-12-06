@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -152,6 +153,10 @@ class Agent(Base):
         CheckConstraint("process_state IN ('stopped', 'running')", name="process_state_known"),
         CheckConstraint("last_event IN ('start_failed', 'exited')", name="last_event_known"),
         CheckConstraint("command_action IN ('start', 'stop')", name="command_action_known"),
+        CheckConstraint(
+            "telegram_state IN ('connected', 'disconnected', 'unreachable')",
+            name="telegram_state_known",
+        ),
     )
 
     workspace_id: Mapped[UUID] = mapped_column(
@@ -165,6 +170,32 @@ class Agent(Base):
     command_id: Mapped[int] = mapped_column(BigInteger, server_default="0")
     command_action: Mapped[str | None] = mapped_column(String(5), nullable=True)
     command_issued_at: Mapped[datetime | None] = _timestamp(nullable=True)
+    # What the agent last said about the Telegram session on the PC (NULL: never said). It is the
+    # agent's word only: nothing here ever holds a session, a code or a password.
+    telegram_state: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # The owner asked for a new reading of the channel list; cleared when the list arrives.
+    chats_refresh_requested_at: Mapped[datetime | None] = _timestamp(nullable=True)
+    chats_refreshed_at: Mapped[datetime | None] = _timestamp(nullable=True)
+
+
+class TelegramAvailableChat(Base):
+    """A channel or supergroup the account on the PC could read at the last reading. Names are
+    for display only; having one here says nothing about the right to publish. Rows exist only
+    while the agent says Telegram is connected, and go with the agent."""
+
+    __tablename__ = "telegram_available_chats"
+    __table_args__ = (
+        CheckConstraint(f"chat_id ~ '{CHAT_ID_SQL_PATTERN}'", name="chat_id_format"),
+        CheckConstraint("kind IN ('channel', 'supergroup')", name="kind_known"),
+    )
+
+    workspace_id: Mapped[UUID] = mapped_column(
+        ForeignKey("workspaces.id", ondelete="CASCADE"), primary_key=True
+    )
+    chat_id: Mapped[str] = mapped_column(String(19), primary_key=True)
+    title: Mapped[str] = mapped_column(String(256))
+    kind: Mapped[str] = mapped_column(String(10))
+    private: Mapped[bool] = mapped_column(Boolean)
 
 
 class AgentPairingCode(Base):

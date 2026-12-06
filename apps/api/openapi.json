@@ -884,6 +884,172 @@
         }
       }
     },
+    "/v1/workspaces/{workspace_id}/telegram-chats": {
+      "get": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Get Available Chats",
+        "operationId": "get_available_chats_v1_workspaces__workspace_id__telegram_chats_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableChatsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workspace or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{workspace_id}/telegram-chats/refresh": {
+      "post": {
+        "tags": [
+          "telegram"
+        ],
+        "summary": "Refresh Available Chats",
+        "operationId": "refresh_available_chats_v1_workspaces__workspace_id__telegram_chats_refresh_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Workspace Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableChatsOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, invalid or expired token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Authenticated but not admitted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workspace or not a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/workspaces/{workspace_id}/agent": {
       "get": {
         "tags": [
@@ -1340,6 +1506,82 @@
           }
         ]
       }
+    },
+    "/v1/agent/telegram-chats": {
+      "put": {
+        "tags": [
+          "agent"
+        ],
+        "summary": "Put Available Chats",
+        "operationId": "put_available_chats_v1_agent_telegram_chats_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AvailableChatsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AvailableChatsStoredOut"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable Entity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests; see Retry-After",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AgentToken": []
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -1444,6 +1686,16 @@
             ],
             "title": "Process State"
           },
+          "telegram_state": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "unreachable",
+              "unknown"
+            ],
+            "title": "Telegram State"
+          },
           "pending_action": {
             "anyOf": [
               {
@@ -1493,6 +1745,7 @@
           "paired",
           "connected",
           "process_state",
+          "telegram_state",
           "pending_action",
           "last_seen_at",
           "last_event"
@@ -1541,6 +1794,22 @@
             "type": "boolean",
             "title": "Closing",
             "default": false
+          },
+          "telegram_state": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "connected",
+                  "disconnected",
+                  "unreachable"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Telegram State"
           }
         },
         "additionalProperties": false,
@@ -1566,6 +1835,11 @@
           "poll_interval_seconds": {
             "type": "integer",
             "title": "Poll Interval Seconds"
+          },
+          "refresh_chats": {
+            "type": "boolean",
+            "title": "Refresh Chats",
+            "default": false
           }
         },
         "type": "object",
@@ -1574,6 +1848,172 @@
           "poll_interval_seconds"
         ],
         "title": "AgentSyncOut"
+      },
+      "AvailableChatIn": {
+        "properties": {
+          "chat_id": {
+            "type": "string",
+            "maxLength": 19,
+            "minLength": 5,
+            "pattern": "^-100[1-9][0-9]{0,14}$",
+            "title": "Chat Id"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 64,
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "channel",
+              "supergroup"
+            ],
+            "title": "Kind"
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "chat_id",
+          "title",
+          "kind",
+          "private"
+        ],
+        "title": "AvailableChatIn",
+        "description": "One channel or supergroup the account on the PC can read. Names are for display only."
+      },
+      "AvailableChatOut": {
+        "properties": {
+          "chat_id": {
+            "type": "string",
+            "title": "Chat Id"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "channel",
+              "supergroup"
+            ],
+            "title": "Kind"
+          },
+          "private": {
+            "type": "boolean",
+            "title": "Private"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chat_id",
+          "title",
+          "kind",
+          "private"
+        ],
+        "title": "AvailableChatOut"
+      },
+      "AvailableChatsIn": {
+        "properties": {
+          "chats": {
+            "items": {
+              "$ref": "#/components/schemas/AvailableChatIn"
+            },
+            "type": "array",
+            "maxItems": 500,
+            "title": "Chats"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "chats"
+        ],
+        "title": "AvailableChatsIn",
+        "description": "The whole list, as the agent read it from Telegram; it replaces the previous one."
+      },
+      "AvailableChatsOut": {
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Workspace Id"
+          },
+          "connection": {
+            "type": "string",
+            "enum": [
+              "connected",
+              "disconnected",
+              "unreachable",
+              "agent_offline",
+              "agent_not_paired"
+            ],
+            "title": "Connection"
+          },
+          "chats": {
+            "items": {
+              "$ref": "#/components/schemas/AvailableChatOut"
+            },
+            "type": "array",
+            "title": "Chats"
+          },
+          "refreshed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refreshed At"
+          },
+          "refresh_pending": {
+            "type": "boolean",
+            "title": "Refresh Pending"
+          },
+          "max_chats": {
+            "type": "integer",
+            "title": "Max Chats"
+          },
+          "publish_permission": {
+            "type": "string",
+            "const": "not_verified",
+            "title": "Publish Permission"
+          }
+        },
+        "type": "object",
+        "required": [
+          "workspace_id",
+          "connection",
+          "chats",
+          "refreshed_at",
+          "refresh_pending",
+          "max_chats",
+          "publish_permission"
+        ],
+        "title": "AvailableChatsOut",
+        "description": "Channels the connected account can read, by name. Reading them proves nothing about the\nright to publish: `publish_permission` is always `not_verified`."
+      },
+      "AvailableChatsStoredOut": {
+        "properties": {
+          "stored": {
+            "type": "integer",
+            "title": "Stored"
+          }
+        },
+        "type": "object",
+        "required": [
+          "stored"
+        ],
+        "title": "AvailableChatsStoredOut"
       },
       "CapabilitiesOut": {
         "properties": {
