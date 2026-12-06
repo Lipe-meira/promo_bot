@@ -183,6 +183,21 @@ def test_a_failed_delivery_never_delays_a_command_of_the_same_exchange(
     assert supervisor.starts == 1 and monitor.reading is not None
 
 
+def test_a_command_is_served_before_the_list_even_when_the_delivery_ends_the_step(
+    runner: tuple[Runner, FakeSupervisor], client: TelegramClient, monitor: FakeMonitor
+) -> None:
+    loop, supervisor = runner
+    client.command = Command(6, "start")
+    monitor.reading = Reading(CHATS)
+    client.answers = [RateLimited(20)]
+
+    with pytest.raises(RateLimited):
+        loop.step()
+
+    assert supervisor.starts == 1  # the click of the panel did not wait for the channel list
+    assert client.order == ["sync", "put"]
+
+
 def test_a_revoked_pairing_or_a_limit_during_delivery_is_still_seen_by_the_loop(
     runner: tuple[Runner, FakeSupervisor], client: TelegramClient, monitor: FakeMonitor
 ) -> None:

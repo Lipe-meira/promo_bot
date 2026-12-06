@@ -75,7 +75,8 @@ export class FakeApi {
   telegramChats = new Map<string, ChatsState>();
   /** The local agent of each workspace, as the API would describe it. */
   agents = new Map<string, AgentState>();
-  /** Answer reads of the agent with the state at arrival, not at reply (a slow poll). */
+  /** Answer reads of the agent and of its channel list with what was true at arrival, not at reply
+   * (a slow poll). */
   snapshotReads = false;
   failNext: Reply | null = null;
   failPath: { match: RegExp; reply: Reply } | null = null;
@@ -97,7 +98,7 @@ export class FakeApi {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     this.calls.push({ method, path, headers, body, init });
     const early =
-      this.snapshotReads && method === "GET" && path.endsWith("/agent")
+      this.snapshotReads && method === "GET" && /\/(agent|telegram-chats)$/.test(path)
         ? structuredClone(this.route(method, path, headers.Authorization ?? "", body))
         : null;
     if (this.delayMs) await new Promise((resolve) => setTimeout(resolve, this.delayMs));

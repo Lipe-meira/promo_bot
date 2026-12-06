@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from promo_agent import telegram_store
-from promo_agent.telegram_login import MAX_PASSWORD_TRIES, MAX_QR_CODES, Login, login
+from promo_agent.telegram_login import Login, login
 from promo_agent.telegram_port import (
     Chat,
     PasswordOutcome,
@@ -190,12 +190,12 @@ def test_the_waiting_does_not_redraw_the_code(tmp_path: Path) -> None:
 
 
 def test_giving_up_after_too_many_expired_codes_stores_nothing(tmp_path: Path) -> None:
-    telegram, screen = FakeTelegram(["expired"] * (MAX_QR_CODES + 2)), Screen()
+    telegram, screen = FakeTelegram(["expired"] * 50), Screen()
 
     code = run(tmp_path, telegram, screen)
 
     assert code == 1
-    assert len(screen.codes) == MAX_QR_CODES
+    assert len(screen.codes) == 6  # the owner is not left staring at a terminal forever
     assert saved(tmp_path) is None
     assert telegram.closed
     assert any("não foi lido" in line or "nenhum" in line.lower() for line in screen.lines)
@@ -224,12 +224,12 @@ def test_a_wrong_password_can_be_retyped_a_few_times(tmp_path: Path) -> None:
 
 def test_wrong_passwords_stop_after_the_limit_and_nothing_is_stored(tmp_path: Path) -> None:
     telegram = FakeTelegram(["password_needed"])
-    screen = Screen([f"wrong-{n}" for n in range(MAX_PASSWORD_TRIES)])
+    screen = Screen([f"wrong-{n}" for n in range(50)])
 
     code = run(tmp_path, telegram, screen)
 
     assert code == 1
-    assert len(telegram.attempts) == MAX_PASSWORD_TRIES
+    assert len(telegram.attempts) == 3  # a stranger at the keyboard cannot try a hundred
     assert saved(tmp_path) is None
     assert telegram.closed
 
@@ -298,7 +298,7 @@ def test_an_interrupted_login_by_ctrl_c_stores_nothing_and_closes(tmp_path: Path
 def test_a_failed_login_leaves_an_existing_session_alone(tmp_path: Path) -> None:
     previous = TelegramAccount(1234567, API_HASH, "2PREVIOUS-synthetic")
     telegram_store.save(tmp_path, previous)
-    telegram, screen = FakeTelegram(["expired"] * (MAX_QR_CODES + 1)), Screen(answers=["s"])
+    telegram, screen = FakeTelegram(["expired"] * 50), Screen(answers=["s"])
 
     code = run(tmp_path, telegram, screen)
 

@@ -422,6 +422,18 @@ async def test_a_refresh_is_dropped_if_telegram_goes_away_before_it_is_served(
     assert (await alice.report())["refresh_chats"] is False
 
 
+async def test_an_agent_saying_goodbye_is_not_handed_a_refresh_to_serve(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS)
+    await alice.refresh()
+
+    goodbye = await alice.report(closing=True)
+
+    assert goodbye["refresh_chats"] is False
+
+
 # --- isolation between workspaces ------------------------------------------------------------
 
 

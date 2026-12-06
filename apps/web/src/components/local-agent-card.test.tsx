@@ -361,6 +361,21 @@ describe("local agent card", () => {
       expect(screen.queryByText("Conectado ao Telegram")).toBeNull();
     });
 
+    it("stops claiming Telegram is connected when the state can no longer be read", async () => {
+      api.setAgent(workspaceId, {
+        paired: true,
+        connected: true,
+        process_state: "stopped",
+        telegram_state: "connected",
+      });
+      card();
+      expect(await screen.findByText("Conectado ao Telegram")).toBeVisible();
+
+      api.failPath = { match: /\/agent$/, reply: errorReply(503, "DATABASE_UNAVAILABLE") };
+
+      await waitFor(() => expect(screen.queryByText("Conectado ao Telegram")).toBeNull());
+    });
+
     it("stops claiming Telegram is connected as soon as the agent goes silent", async () => {
       api.setAgent(workspaceId, {
         paired: true,

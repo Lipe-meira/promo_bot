@@ -47,16 +47,11 @@ const COPY: Record<TelegramConnection, Copy> = {
 };
 
 /**
- * What the panel says about the Telegram session on the owner's PC, from what the API answered.
- * An agent that is not answering is never described as "Telegram desconectado": nobody knows.
+ * What an agent that is answering says about the Telegram session on its PC. Callers use it only
+ * for a live agent: one that is silent, or whose state could not be read, is never described as
+ * "Telegram desconectado" (nobody knows), and that is the caller's call, not this function's.
  */
-export function connectionOfAgent(
-  agent: AgentStatus | null,
-  readFailed: boolean,
-): TelegramConnection | null {
-  if (agent === null) return null;
-  if (!agent.paired) return "agent_not_paired";
-  if (readFailed || !agent.connected) return "agent_offline";
+export function connectionOfAgent(agent: AgentStatus): TelegramConnection {
   return agent.telegram_state === "unknown" ? "disconnected" : agent.telegram_state;
 }
 

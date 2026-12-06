@@ -169,6 +169,9 @@ def test_the_reply_says_whether_the_owner_asked_for_a_new_reading(api: FakeApi) 
 def test_an_old_api_that_does_not_know_the_field_means_no_request(api: FakeApi) -> None:
     api.refresh_chats = False  # absent or false: the same to the agent
     assert ApiClient(api.url, TOKEN).sync("stopped").refresh_chats is False
+    for odd in ("yes", 1, "true", [True]):  # only a JSON true is a request
+        api.refresh_chats = odd
+        assert ApiClient(api.url, TOKEN).sync("stopped").refresh_chats is False, odd
 
 
 def test_a_list_is_sent_with_ids_names_kinds_and_privacy_only(api: FakeApi) -> None:

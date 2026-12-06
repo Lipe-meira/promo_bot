@@ -141,6 +141,20 @@ describe("the three states of the Telegram connection", () => {
   });
 });
 
+describe("when the list can no longer be read", () => {
+  it("takes the old list off the screen instead of leaving it beside a warning", async () => {
+    connected();
+    card();
+    await listed();
+
+    api.failPath = { match: /telegram-chats$/, reply: errorReply(503, "DATABASE_UNAVAILABLE") };
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("temporariamente indisponível");
+    expect(screen.queryByText("Ofertas Tech")).toBeNull();
+    expect(screen.queryByText("Conectado ao Telegram")).toBeNull();
+  });
+});
+
 describe("choosing channels by name", () => {
   it("adds several sources at once, one registration each, and shows them as registered", async () => {
     connected();
@@ -354,6 +368,70 @@ describe("updating the list", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("O agente não está conectado");
     expect(document.body).not.toHaveTextContent("server text that must never reach the screen");
+  });
+});
+
+describe("answers that arrive out of order, and a page nobody is looking at", () => {
+  it("does not let an older read undo the answer to a click on Atualizar lista", async () => {
+    connected([OFFERS]);
+    let release: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let reads = 0;
+    let heldAnswered = false;
+    let staleRead: Promise<void> | null = null;
+    api.beforeReply = async (request) => {
+      if (request.method === "GET" && request.path.endsWith("/telegram-chats") && ++reads === 2) {
+        staleRead = held;
+        await held;
+        heldAnswered = true;
+      }
+    };
+    api.snapshotReads = true; // the held read answers with what was true when it arrived
+    card(10);
+    await listed();
+    await waitFor(() => expect(staleRead).not.toBeNull());
+
+    await userEvent.click(screen.getByRole("button", { name: "Atualizar lista" }));
+    expect(await screen.findByText(/Atualizando a lista no PC/)).toBeVisible();
+    api.beforeReply = async (request) => {
+      if (request.method === "GET") await new Promise(() => {}); // no newer read from here on
+    };
+    expect(heldAnswered).toBe(false);
+    release();
+    await waitFor(() => expect(heldAnswered).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.getByText(/Atualizando a lista no PC/)).toBeVisible();
+  });
+
+  it("stops asking while the page is hidden", async () => {
+    connected([OFFERS]);
+    card(10);
+    await listed();
+
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const before = api.calls.length;
+    await new Promise((resolve) => setTimeout(resolve, 60));
+
+    expect(api.calls.length).toBe(before);
+  });
+
+  it("forgets a choice once the same channel was registered by its typed id", async () => {
+    connected();
+    card();
+    await listed();
+    await userEvent.click(origin("Ofertas Tech"));
+    expect(screen.getByRole("button", { name: "Adicionar 1 canal de origem" })).toBeEnabled();
+
+    await userEvent.type(screen.getByLabelText("ID do canal de origem"), OFFERS.chat_id);
+    await userEvent.click(screen.getByRole("button", { name: "Adicionar canal" }));
+    await screen.findByText("Canal adicionado.");
+
+    expect(screen.getByRole("button", { name: "Adicionar canais de origem" })).toBeDisabled();
+    expect(calls("POST", "telegram-channels/sources")).toHaveLength(1); // not registered twice
   });
 });
 

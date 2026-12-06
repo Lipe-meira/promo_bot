@@ -31,7 +31,7 @@ class FakeApi:
         self.chat_lists: list[dict[str, Any]] = []
         self.chats_answer: tuple[int, dict[str, Any]] = (200, {"stored": 0})
         #: Sent back in every sync, as the API does once the owner clicked "update list".
-        self.refresh_chats = False
+        self.refresh_chats: object = False
         #: Every request that reached the API, whatever the path: used to prove what never leaves.
         self.raw_bodies: list[bytes] = []
 

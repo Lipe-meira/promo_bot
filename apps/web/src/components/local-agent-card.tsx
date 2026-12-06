@@ -142,7 +142,7 @@ export function LocalAgentCard({
   const live = agent !== null && readError === null && agent.connected;
   // Only an agent that is answering can say anything about Telegram; otherwise the badge above
   // ("Agente desconectado") is already the whole truth.
-  const telegram = live ? connectionOfAgent(agent, false) : null;
+  const telegram = live ? connectionOfAgent(agent) : null;
   const processState = live ? agent.process_state : "unknown";
   const pending = live ? agent.pending_action : null;
   // A pending stop takes no other command: only the agent's confirmation ends it.
