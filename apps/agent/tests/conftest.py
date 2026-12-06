@@ -27,6 +27,13 @@ class FakeApi:
         #: Bytes written back as they are, to imitate a connection or proxy that breaks the answer.
         self.raw_answer: bytes | None = None
         self.url = ""
+        #: What the PC reported as channels, in order, and how the API answers it.
+        self.chat_lists: list[dict[str, Any]] = []
+        self.chats_answer: tuple[int, dict[str, Any]] = (200, {"stored": 0})
+        #: Sent back in every sync, as the API does once the owner clicked "update list".
+        self.refresh_chats = False
+        #: Every request that reached the API, whatever the path: used to prove what never leaves.
+        self.raw_bodies: list[bytes] = []
 
     def reply(self, path: str, body: dict[str, Any], authorization: str) -> tuple[int, Any]:
         if self.status != 200:
@@ -43,7 +50,17 @@ class FakeApi:
             self.reports.append(body)
             if self.command and body.get("completed_command_id") == self.command["id"]:
                 self.command = None
-            return 200, {"command": self.command, "poll_interval_seconds": 1}
+            return 200, {
+                "command": self.command,
+                "poll_interval_seconds": 1,
+                "refresh_chats": self.refresh_chats,
+            }
+        if path == "/v1/agent/telegram-chats":
+            self.authorizations.append(authorization)
+            if authorization != f"Bearer {TOKEN}":
+                return 401, {"error": {"code": "AGENT_TOKEN_INVALID", "message": "no"}}
+            self.chat_lists.append(body)
+            return self.chats_answer
         return 404, {}
 
 
@@ -51,7 +68,9 @@ def _handler(api: FakeApi) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_POST(self) -> None:
             length = int(self.headers.get("Content-Length", "0"))
-            body = json.loads(self.rfile.read(length) or b"{}")
+            raw = self.rfile.read(length)
+            api.raw_bodies.append(raw)
+            body = json.loads(raw or b"{}")
             if api.raw_answer is not None:
                 self.wfile.write(api.raw_answer)
                 self.close_connection = True
@@ -71,6 +90,8 @@ def _handler(api: FakeApi) -> type[BaseHTTPRequestHandler]:
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
+
+        do_PUT = do_POST
 
         def log_message(self, format: str, *args: Any) -> None:
             pass

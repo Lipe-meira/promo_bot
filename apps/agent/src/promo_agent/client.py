@@ -1,4 +1,5 @@
-"""The only two calls the agent makes, always outwards: pair once, then report and ask.
+"""The calls the agent makes, always outwards: pair once, then report and ask, and hand over the
+list of Telegram channels when it was read.
 
 The token goes only to the address it was paired with: HTTPS (or this PC), no redirects, no proxy
 taken from the environment.
@@ -10,12 +11,16 @@ import http.client
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 from urllib.parse import urlsplit
 
+from promo_agent.telegram_port import Chat
+
 PAIR_PATH = "/v1/agent/pair"
 SYNC_PATH = "/v1/agent/sync"
+CHATS_PATH = "/v1/agent/telegram-chats"
 ACTIONS: tuple[str, ...] = ("start", "stop")
 # Used when a 429 does not say, in seconds, how long to wait.
 _DEFAULT_RETRY_AFTER = 15.0
@@ -52,6 +57,8 @@ class Command:
 class SyncReply:
     command: Command | None
     poll_seconds: float
+    #: The owner asked, in the panel, for a new reading of the channel list.
+    refresh_chats: bool = False
 
 
 def api_origin(url: str) -> str:
@@ -82,14 +89,22 @@ def retry_after_seconds(header: str | None) -> float:
 
 
 def report_body(
-    state: str, completed_command_id: int | None, last_event: str | None, closing: bool
+    state: str,
+    completed_command_id: int | None,
+    last_event: str | None,
+    closing: bool,
+    telegram_state: str | None = None,
 ) -> dict[str, Any]:
-    return {
+    body: dict[str, Any] = {
         "process_state": state,
         "completed_command_id": completed_command_id,
         "last_event": last_event,
         "closing": closing,
     }
+    # Only a word about the session (`connected`, `disconnected`, `unreachable`), never the session.
+    if telegram_state is not None:
+        body["telegram_state"] = telegram_state
+    return body
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -104,12 +119,15 @@ class ApiClient:
         self._timeout = timeout
         self._opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect)
 
-    def _post(self, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+    def _send(self, method: str, path: str, body: dict[str, Any]) -> tuple[int, Any]:
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if self._token is not None:
             headers["Authorization"] = f"Bearer {self._token}"
         request = urllib.request.Request(
-            self._origin + path, data=json.dumps(body).encode(), headers=headers, method="POST"
+            self._origin + path,
+            data=json.dumps(body, ensure_ascii=False).encode(),
+            headers=headers,
+            method=method,
         )
         try:
             with self._opener.open(request, timeout=self._timeout) as response:
@@ -122,6 +140,9 @@ class ApiClient:
         # HTTPException (cut or non-HTTP answer) is neither an OSError nor a ValueError.
         except (OSError, ValueError, http.client.HTTPException) as error:
             raise Unreachable(type(error).__name__) from None
+
+    def _post(self, path: str, body: dict[str, Any]) -> tuple[int, Any]:
+        return self._send("POST", path, body)
 
     def pair(self, code: str) -> tuple[str, str]:
         status, payload = self._post(PAIR_PATH, {"code": code})
@@ -140,9 +161,11 @@ class ApiClient:
         completed_command_id: int | None = None,
         last_event: str | None = None,
         closing: bool = False,
+        telegram_state: str | None = None,
     ) -> SyncReply:
         status, payload = self._post(
-            SYNC_PATH, report_body(state, completed_command_id, last_event, closing)
+            SYNC_PATH,
+            report_body(state, completed_command_id, last_event, closing, telegram_state),
         )
         if status == 401:
             raise NotPaired()
@@ -157,4 +180,35 @@ class ApiClient:
                 command = Command(int(raw["id"]), raw["action"])
         except (KeyError, TypeError, ValueError):
             raise Unreachable(f"status {status}") from None
-        return SyncReply(command, poll)
+        # A missing or odd value is "no": an API that predates the list never asks for one.
+        return SyncReply(command, poll, payload.get("refresh_chats") is True)
+
+    def put_chats(self, chats: Sequence[Chat]) -> Literal["stored", "not_connected", "invalid"]:
+        """Hand over the channels read from Telegram: ids, names, kind and whether private.
+        `not_connected`: the API has not yet been told that Telegram is connected (retry);
+        `invalid`: the API refused the content (do not resend the same list)."""
+
+        status, _ = self._send(
+            "PUT",
+            CHATS_PATH,
+            {
+                "chats": [
+                    {
+                        "chat_id": chat.chat_id,
+                        "title": chat.title,
+                        "kind": chat.kind,
+                        "private": chat.private,
+                    }
+                    for chat in chats
+                ]
+            },
+        )
+        if status == 401:
+            raise NotPaired()
+        if status == 200:
+            return "stored"
+        if status == 409:
+            return "not_connected"
+        if status == 422:
+            return "invalid"
+        raise Unreachable(f"status {status}")

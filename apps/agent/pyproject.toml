@@ -8,8 +8,13 @@ version = "0.1.0"
 description = "Local Windows agent: starts and stops one process on the owner's PC, on request of the panel"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
-# No runtime dependency on purpose: the standard library is enough for this small program.
-dependencies = []
+# Start/stop and the API client use the standard library only. The two dependencies below exist
+# for the Telegram connection that stays on this PC: Telethon (the login and the read-only list of
+# channels, same library as the bot) and segno (draws the login QR in the terminal; pure Python).
+dependencies = [
+  "segno>=1.6,<2",
+  "telethon>=1.42,<2",
+]
 
 [project.scripts]
 promo-agent = "promo_agent.cli:entrypoint"
@@ -43,6 +48,10 @@ platform = "win32"
 strict = true
 mypy_path = "src"
 packages = ["promo_agent"]
+
+[[tool.mypy.overrides]]
+module = ["telethon", "telethon.*"]
+ignore_missing_imports = true
 
 [tool.uv]
 default-groups = ["dev"]

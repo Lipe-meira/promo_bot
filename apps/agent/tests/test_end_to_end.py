@@ -131,3 +131,17 @@ def test_status_and_unpair_work_offline(paired: Path, api: FakeApi) -> None:
     assert run(paired, "unpair").returncode == 0
     assert load(paired) is None
     assert run(paired, "run").returncode == 1
+
+
+def test_the_real_agent_without_a_telegram_session_says_so_and_asks_telegram_nothing(
+    paired: Path, api: FakeApi, start_agent: Callable[[Path], subprocess.Popen[bytes]]
+) -> None:
+    start_agent(paired)
+    assert wait_until(lambda: bool(api.reports))
+
+    # While the agent runs, `telegram status` still answers (it takes no agent lock), offline.
+    status = run(paired, "telegram", "status")
+
+    assert api.reports[-1]["telegram_state"] == "disconnected"
+    assert status.returncode == 0 and "Nenhuma sessão" in status.stdout
+    assert api.chat_lists == []
