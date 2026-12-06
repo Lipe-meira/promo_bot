@@ -70,6 +70,8 @@ class Harness:
         self.now = 1000.0
         self.ports: list[FakePort] = []
         self.logs: list[str] = []
+        #: Given to the next port that is opened: the new account's list is slow to come.
+        self.next_list_error: Exception | None = None
         self.monitor = TelegramMonitor(
             tmp_path,
             self.connect,
@@ -81,6 +83,7 @@ class Harness:
 
     def connect(self, account: TelegramAccount) -> FakePort:
         port = FakePort(account)
+        port.list_error, self.next_list_error = self.next_list_error, None
         self.ports.append(port)
         return port
 
@@ -324,3 +327,99 @@ def test_stopping_closes_the_connection(h: Harness) -> None:
     h.monitor.stop()
 
     assert h.port.closed
+
+
+# --- the list the API holds must never outlive the account that read it ---------------------------
+
+
+def test_until_a_list_is_delivered_the_api_may_be_holding_one_of_an_earlier_account(
+    h: Harness,
+) -> None:
+    # An agent that has just started: the account may have been changed while it was stopped.
+    assert h.monitor.chats_stale is True
+
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    reading = h.monitor.pending()
+    assert reading is not None
+    assert h.monitor.chats_stale is True  # read, but not yet in the API
+
+    h.monitor.delivered(reading)
+
+    assert h.monitor.chats_stale is False
+
+
+def test_a_new_account_marks_the_old_list_stale_at_once_even_if_the_new_one_is_slow(
+    h: Harness,
+) -> None:
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    h.monitor.delivered(h.monitor.pending())  # type: ignore[arg-type]
+    assert h.monitor.chats_stale is False
+
+    telegram_store.save(h.state_dir, OTHER)
+    h.next_list_error = TelegramBusy(300)  # the new account authenticates, listing must wait
+    h.cycle()
+
+    assert h.monitor.state == "connected"  # the account is fine: it is not reported as lost
+    assert h.monitor.pending() is None
+    assert h.monitor.chats_stale is True
+    h.cycle(advance=60.0)  # still waiting: it stays marked, it does not flicker back
+    assert h.monitor.pending() is None and h.monitor.chats_stale is True
+
+    h.port.list_error = None
+    h.cycle(advance=300.0)
+    reading = h.monitor.pending()
+    assert reading is not None and h.monitor.chats_stale is True  # read is not delivered
+    h.monitor.delivered(reading)
+    assert h.monitor.chats_stale is False
+
+
+def test_a_delivery_for_the_old_account_that_ends_after_the_switch_clears_nothing(
+    h: Harness,
+) -> None:
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    in_flight = h.monitor.pending()  # the loop took it and is sending it to the API
+    assert in_flight is not None
+
+    telegram_store.save(h.state_dir, OTHER)
+    h.next_list_error = TelegramBusy(300)
+    h.cycle()
+    h.monitor.delivered(in_flight)  # the request of the old account ends only now
+
+    assert h.monitor.chats_stale is True
+
+
+def test_a_list_the_api_refused_does_not_count_as_stored(h: Harness) -> None:
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    reading = h.monitor.pending()
+    assert reading is not None
+
+    h.monitor.delivered(reading, stored=False)
+
+    assert h.monitor.pending() is None  # not sent again: the same list would be refused again
+    assert h.monitor.chats_stale is True
+
+
+def test_losing_the_connection_marks_the_list_stale_because_the_api_drops_it(h: Harness) -> None:
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    h.monitor.delivered(h.monitor.pending())  # type: ignore[arg-type]
+
+    h.port.error = TelegramUnreachable()
+    h.cycle()
+
+    assert h.monitor.state == "unreachable" and h.monitor.chats_stale is True
+
+
+def test_a_failed_reading_of_the_same_account_keeps_its_list_valid(h: Harness) -> None:
+    telegram_store.save(h.state_dir, ACCOUNT)
+    h.cycle()
+    h.monitor.delivered(h.monitor.pending())  # type: ignore[arg-type]
+
+    h.port.list_error = TelegramBusy(30)
+    h.cycle(advance=600.0)  # the periodic reading is due and Telegram asks to wait
+
+    assert h.monitor.chats_stale is False  # same account: the list on the server is still right

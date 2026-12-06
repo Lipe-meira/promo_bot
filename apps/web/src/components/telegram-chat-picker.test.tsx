@@ -141,6 +141,81 @@ describe("the three states of the Telegram connection", () => {
   });
 });
 
+describe("a connected account whose list has not been read yet", () => {
+  it("says it is waiting for the list, not that the account has no channels", async () => {
+    api.setAgent(workspaceId, { paired: true, connected: true, telegram_state: "connected" });
+    api.withdrawChats(workspaceId); // connected, nothing read: what the API says at that point
+    card();
+
+    expect(await screen.findByText("Conectado ao Telegram")).toBeVisible();
+    expect(screen.getByText(/Aguardando a lista de canais da conta conectada no PC/)).toBeVisible();
+    expect(screen.queryByText(/não participa de nenhum canal/)).toBeNull();
+    expect(screen.queryByRole("list", { name: "Canais que a conta consegue ler" })).toBeNull();
+  });
+
+  it("still says so when an account really has no channels", async () => {
+    api.setAgent(workspaceId, { paired: true, connected: true, telegram_state: "connected" });
+    api.seedChats(workspaceId, []); // read, and empty
+    card();
+
+    expect(await screen.findByText(/não participa de nenhum canal/)).toBeVisible();
+    expect(screen.queryByText(/Aguardando a lista de canais/)).toBeNull();
+  });
+
+  it("switching account: the old list leaves the screen at once and the new one takes its place", async () => {
+    connected([OFFERS, HOUSE]);
+    card();
+    expect(await screen.findByText("Ofertas Tech")).toBeVisible();
+
+    // The agent detected another account; the new account's channels are slow to come.
+    api.withdrawChats(workspaceId);
+
+    await waitFor(() => expect(screen.queryByText("Ofertas Tech")).toBeNull());
+    expect(screen.queryByText("Casa de testes")).toBeNull();
+    expect(screen.getByText("Conectado ao Telegram")).toBeVisible(); // the account is connected
+    expect(screen.getByText(/Aguardando a lista de canais da conta conectada no PC/)).toBeVisible();
+    expect(screen.queryByText(/não participa de nenhum canal/)).toBeNull();
+
+    // Its data arrive: the panel lists channels again, those of the new account only.
+    api.seedChats(workspaceId, [ALPHA]);
+
+    expect(await screen.findByText("Alfa Cupons")).toBeVisible();
+    expect(screen.queryByText("Ofertas Tech")).toBeNull();
+    expect(screen.queryByText(/Aguardando a lista de canais/)).toBeNull();
+  });
+
+  it("shows a single waiting line, even when an update had been asked for", async () => {
+    api.setAgent(workspaceId, { paired: true, connected: true, telegram_state: "connected" });
+    api.seedChats(workspaceId, [OFFERS], true); // the owner had clicked "Atualizar lista"
+    card();
+    await listed();
+
+    api.withdrawChats(workspaceId);
+
+    expect(await screen.findByText(/Aguardando a lista de canais/)).toBeVisible();
+    expect(screen.queryByText("Atualizando a lista no PC…")).toBeNull();
+  });
+
+  it("does not carry a channel chosen from the old account into the new list", async () => {
+    connected([OFFERS, HOUSE]);
+    card();
+    await listed();
+    await userEvent.click(origin("Ofertas Tech"));
+    await userEvent.click(destination("Casa de testes"));
+    expect(screen.getByRole("button", { name: "Adicionar 1 canal de origem" })).toBeEnabled();
+
+    api.withdrawChats(workspaceId);
+    await waitFor(() => expect(screen.queryByText("Ofertas Tech")).toBeNull());
+    api.seedChats(workspaceId, [ALPHA]);
+    await screen.findByText("Alfa Cupons");
+
+    expect(screen.getByRole("button", { name: "Adicionar canais de origem" })).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Usar como canal privado de teste" }),
+    ).toBeDisabled();
+  });
+});
+
 describe("when the list can no longer be read", () => {
   it("takes the old list off the screen instead of leaving it beside a warning", async () => {
     connected();

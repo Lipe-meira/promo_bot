@@ -289,6 +289,17 @@ export class FakeApi {
     });
   }
 
+  /** The agent said (`chats_stale`) that the names held may be of another account: the API drops
+   * them and the state stays as it was, `connected` until the new account's list is reported. */
+  withdrawChats(workspaceId: string) {
+    const known = this.telegramChats.get(workspaceId);
+    this.telegramChats.set(workspaceId, {
+      chats: [],
+      refreshed_at: null,
+      refresh_pending: known?.refresh_pending ?? false,
+    });
+  }
+
   setAgent(workspaceId: string, changes: Partial<AgentState>) {
     this.agents.set(workspaceId, { ...(this.agents.get(workspaceId) ?? NO_AGENT), ...changes });
   }

@@ -60,7 +60,11 @@ class TelegramMonitor:
         self._port: TelegramPort | None = None
         self._account: TelegramAccount | None = None
         self._dead: TelegramAccount | None = None  # an account Telegram refused: not retried
-        self._fresh = False  # the server holds a current list
+        self._fresh = False  # a reading of this account is held here or on its way
+        # The API holds a list read from the account that is connected now. False from the start
+        # (the account may have been changed while the agent was stopped), on every change of
+        # account and whenever the API drops the names; true only once it stored a reading.
+        self._stored = False
         self._listed_at = 0.0
         self._hold_until = 0.0
 
@@ -75,12 +79,23 @@ class TelegramMonitor:
         with self._lock:
             return self._pending
 
-    def delivered(self, reading: Reading) -> None:
-        """The API stored `reading`. A newer one that arrived meanwhile is kept."""
+    @property
+    def chats_stale(self) -> bool:
+        """True while the API may be holding names that this account did not read: it is told so
+        with every report, and drops them, until a list of this account is stored."""
+
+        with self._lock:
+            return not self._stored
+
+    def delivered(self, reading: Reading, *, stored: bool = True) -> None:
+        """The API is done with `reading`; `stored` says whether it kept it (it may refuse a list).
+        A newer one that arrived meanwhile is kept. A reading of an account that was left
+        meanwhile proves nothing about the current one."""
 
         with self._lock:
             if self._pending is reading:
                 self._pending = None
+                self._stored = self._stored or stored
 
     def request_refresh(self) -> None:
         """The owner asked, in the panel, for a new reading."""
@@ -188,6 +203,7 @@ class TelegramMonitor:
             if state != "connected":
                 self._pending = None
                 self._fresh = False
+                self._stored = False  # the API drops the names when told so
         if changed:
             self._log(message)
 
@@ -199,6 +215,7 @@ class TelegramMonitor:
         with self._lock:
             self._pending = None
             self._fresh = False
+            self._stored = False
         if port is not None:
             try:
                 port.close()

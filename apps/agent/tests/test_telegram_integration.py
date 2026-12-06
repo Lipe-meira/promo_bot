@@ -18,7 +18,7 @@ from promo_agent.client import ApiClient
 from promo_agent.runner import Runner
 from promo_agent.supervisor import Supervisor
 from promo_agent.telegram_monitor import TelegramMonitor
-from promo_agent.telegram_port import Chat, TelegramUnreachable
+from promo_agent.telegram_port import Chat, TelegramBusy, TelegramUnreachable
 from promo_agent.telegram_store import TelegramAccount
 from tests.conftest import TOKEN, FakeApi
 from tests.winprocess import alive, wait_until
@@ -27,6 +27,7 @@ SESSION = "1BVts-synthetic-session-never-real-INTEGRATION"
 API_HASH = "fedcba9876543210fedcba9876543210"
 PASSWORD = "synthetic-integration-password"
 ACCOUNT = TelegramAccount(7654321, API_HASH, SESSION)
+OTHER_ACCOUNT = TelegramAccount(7654321, API_HASH, "1BVts-synthetic-other-account-INTEGRATION")
 CHATS = [
     Chat("-1001000000001", "Ofertas Tech", "channel", False),
     Chat("-1001000000002", "Casa de testes", "supergroup", True),
@@ -37,6 +38,7 @@ class SimulatedTelegram:
     def __init__(self) -> None:
         self.authorized = True
         self.unreachable = False
+        self.busy: float | None = None  # Telegram asks to wait this many seconds before listing
         self.chats = list(CHATS)
         self.listings = 0
 
@@ -47,6 +49,8 @@ class SimulatedTelegram:
 
     def list_chats(self) -> list[Chat]:
         self.listings += 1
+        if self.busy is not None:
+            raise TelegramBusy(self.busy)
         return list(self.chats)
 
     def close(self) -> None:
@@ -212,3 +216,38 @@ def test_no_secret_of_the_account_ever_reaches_the_api(rig: Rig) -> None:
     for secret in (SESSION, API_HASH, PASSWORD, str(ACCOUNT.api_id)):
         assert secret not in sent
     assert all(authorization == f"Bearer {TOKEN}" for authorization in rig.api.authorizations)
+
+
+def test_switching_account_with_the_agent_running_withdraws_the_old_list_until_the_new_arrives(
+    rig: Rig,
+) -> None:
+    telegram_store.save(rig.state_dir, ACCOUNT)
+    rig.exchange()
+    rig.start_demo(1)
+    rig.exchange()
+    assert len(rig.api.chat_lists) == 1  # the first account's channels are with the API
+    assert "chats_stale" not in rig.last_report()  # and it holds nothing doubtful
+
+    # The owner logs in with another account on this PC. It is accepted, but Telegram asks to
+    # wait before the channels of the new account can be listed.
+    telegram_store.save(rig.state_dir, OTHER_ACCOUNT)
+    rig.telegram.busy = 300.0
+    rig.telegram.chats = [CHATS[1]]
+    rig.exchange()
+
+    report = rig.last_report()
+    assert report["telegram_state"] == "connected"  # the new account is fine
+    assert report["chats_stale"] is True  # but what the API holds is not its channels
+    assert len(rig.api.chat_lists) == 1  # nothing of the new account yet
+    rig.exchange(advance=60.0)
+    assert rig.last_report()["chats_stale"] is True  # still withdrawn while it waits
+
+    # Telegram lets the new account list; the loop hands the new list over, then stops saying so.
+    rig.telegram.busy = None
+    rig.exchange(advance=300.0)
+    assert [c["chat_id"] for c in rig.api.chat_lists[-1]["chats"]] == ["-1001000000002"]
+    rig.exchange()
+    assert "chats_stale" not in rig.last_report()
+
+    assert all(alive(pid) for pid in rig.pids)  # the demo process never noticed
+    rig.stop_demo(2)

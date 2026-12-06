@@ -28,10 +28,13 @@ def test_the_routes_the_agent_calls_exist() -> None:
 def test_the_report_matches_the_schema_and_the_actions_are_the_same() -> None:
     schemas = document()["components"]["schemas"]
 
-    # The full report is exactly the schema; without Telegram it is the same minus that one field.
+    # The full report is exactly the schema; without Telegram it is the same minus its fields.
     schema = set(schemas["AgentSync"]["properties"])
-    assert set(report_body("stopped", None, None, False, "connected")) == schema
-    assert set(report_body("stopped", None, None, False)) == schema - {"telegram_state"}
+    assert set(report_body("stopped", None, None, False, "connected", True)) == schema
+    assert set(report_body("stopped", None, None, False)) == schema - {
+        "telegram_state",
+        "chats_stale",
+    }
     assert schemas["AgentCommandOut"]["properties"]["action"]["enum"] == list(ACTIONS)
 
 

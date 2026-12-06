@@ -141,7 +141,10 @@ export function TelegramChatPicker({
   const chosen = chats.filter((chat) => picked.has(chat.chat_id) && !registered.has(chat.chat_id));
   const room = config.max_sources - config.sources.length;
   const tooMany = chosen.length > room;
+  // The destination too: one picked from a list that has since gone (another account is
+  // connected now) is not picked, and cannot be saved without being seen.
   const destinationChat = chats.find((chat) => chat.chat_id === destinationPick) ?? null;
+  const chosenDestination = destinationChat?.chat_id ?? null;
 
   const addLabel =
     chosen.length === 0
@@ -170,9 +173,9 @@ export function TelegramChatPicker({
   }
 
   async function saveDestination() {
-    if (destinationPick === null) return;
+    if (chosenDestination === null) return;
     setNotice(null);
-    if (await onSetDestination(destinationPick)) setDestinationPick(null);
+    if (await onSetDestination(chosenDestination)) setDestinationPick(null);
   }
 
   async function refresh() {
@@ -188,7 +191,10 @@ export function TelegramChatPicker({
     }
   }
 
-  const pending = connected && data?.refresh_pending === true;
+  // Connected, but the PC has not handed over a list of this account yet (the account was just
+  // connected or changed): saying "no channels" here would be a claim nobody has checked.
+  const awaiting = connected && data?.refreshed_at === null && chats.length === 0;
+  const pending = connected && data?.refresh_pending === true && !awaiting;
 
   return (
     <div>
@@ -221,7 +227,12 @@ export function TelegramChatPicker({
         </p>
       ) : null}
 
-      {connected && chats.length === 0 ? (
+      {awaiting ? (
+        <p className="muted" aria-live="polite">
+          Aguardando a lista de canais da conta conectada no PC…
+        </p>
+      ) : null}
+      {connected && !awaiting && chats.length === 0 ? (
         <p className="muted">A conta não participa de nenhum canal ou supergrupo.</p>
       ) : null}
       {connected && chats.length > 0 ? (
@@ -274,7 +285,7 @@ export function TelegramChatPicker({
                           type="radio"
                           name={`destination-${workspaceId}`}
                           aria-label={`Destino: ${chat.title}`}
-                          checked={(destinationPick ?? destination) === chat.chat_id}
+                          checked={(chosenDestination ?? destination) === chat.chat_id}
                           disabled={busy || isSource}
                           onChange={() => setDestinationPick(chat.chat_id)}
                         />{" "}
@@ -299,7 +310,7 @@ export function TelegramChatPicker({
             <button
               type="button"
               className="button button-secondary"
-              disabled={busy || destinationPick === null || destinationPick === destination}
+              disabled={busy || chosenDestination === null || chosenDestination === destination}
               onClick={() => void saveDestination()}
             >
               Usar como canal privado de teste

@@ -253,6 +253,15 @@ async def send_command(
     return await _current(session, workspace_id)
 
 
+async def _drop_names(session: AsyncSession, agent: Agent) -> None:
+    await session.execute(
+        delete(TelegramAvailableChat).where(
+            TelegramAvailableChat.workspace_id == agent.workspace_id
+        )
+    )
+    agent.chats_refreshed_at = None
+
+
 async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyncOut:
     if not token.startswith(TOKEN_PREFIX):
         raise invalid_agent_token()
@@ -270,16 +279,15 @@ async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyn
         agent.command_issued_at = None
     if report.telegram_state is not None:
         agent.telegram_state = report.telegram_state
-        if report.telegram_state != "connected":
-            # Names of channels are kept only while the account that can read them is there.
-            await session.execute(
-                delete(TelegramAvailableChat).where(
-                    TelegramAvailableChat.workspace_id == agent.workspace_id
-                )
-            )
-            agent.chats_refreshed_at = None
-            agent.chats_refresh_requested_at = None
-            refresh_valid = False
+    if report.telegram_state not in (None, "connected"):
+        # Names of channels are kept only while the account that can read them is there.
+        await _drop_names(session, agent)
+        agent.chats_refresh_requested_at = None
+        refresh_valid = False
+    elif report.chats_stale:
+        # Still connected, but not necessarily to the account that read these names. A click on
+        # "update" made before stays valid: the account that is there now answers it.
+        await _drop_names(session, agent)
     command = None
     if agent.command_action is not None:
         command = AgentCommandOut.model_validate(

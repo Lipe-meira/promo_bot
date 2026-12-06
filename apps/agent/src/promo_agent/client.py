@@ -94,6 +94,7 @@ def report_body(
     last_event: str | None,
     closing: bool,
     telegram_state: str | None = None,
+    chats_stale: bool = False,
 ) -> dict[str, Any]:
     body: dict[str, Any] = {
         "process_state": state,
@@ -104,6 +105,9 @@ def report_body(
     # Only a word about the session (`connected`, `disconnected`, `unreachable`), never the session.
     if telegram_state is not None:
         body["telegram_state"] = telegram_state
+    # Said only while true: the names the API holds may be of an account that is no longer here.
+    if chats_stale:
+        body["chats_stale"] = True
     return body
 
 
@@ -162,10 +166,13 @@ class ApiClient:
         last_event: str | None = None,
         closing: bool = False,
         telegram_state: str | None = None,
+        chats_stale: bool = False,
     ) -> SyncReply:
         status, payload = self._post(
             SYNC_PATH,
-            report_body(state, completed_command_id, last_event, closing, telegram_state),
+            report_body(
+                state, completed_command_id, last_event, closing, telegram_state, chats_stale
+            ),
         )
         if status == 401:
             raise NotPaired()

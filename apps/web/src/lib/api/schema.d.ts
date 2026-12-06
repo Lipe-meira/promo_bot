@@ -423,6 +423,11 @@ export interface components {
             closing: boolean;
             /** Telegram State */
             telegram_state?: ("connected" | "disconnected" | "unreachable") | null;
+            /**
+             * Chats Stale
+             * @default false
+             */
+            chats_stale: boolean;
         };
         /** AgentSyncOut */
         AgentSyncOut: {

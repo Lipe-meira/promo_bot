@@ -91,6 +91,17 @@ def test_the_report_of_the_agent_accepts_the_telegram_state_and_nothing_else_new
         AgentSync.model_validate({"process_state": "stopped", "session": "x"})
 
 
+def test_the_report_may_say_that_the_names_held_are_stale_and_only_with_a_real_boolean() -> None:
+    assert AgentSync.model_validate({"process_state": "stopped"}).chats_stale is False
+    assert (
+        AgentSync.model_validate({"process_state": "stopped", "chats_stale": True}).chats_stale
+        is True
+    )
+    for bad in ("yes", "true", 1, 0, [True], None):
+        with pytest.raises(ValidationError):
+            AgentSync.model_validate({"process_state": "stopped", "chats_stale": bad})
+
+
 # --- the route of the agent: its own token, a bound larger than the usual one ----------------
 
 PATH = "/v1/agent/telegram-chats"

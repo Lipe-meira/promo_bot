@@ -157,6 +157,18 @@ def test_the_report_can_say_how_telegram_is_and_nothing_more(api: FakeApi, state
     ]
 
 
+def test_the_report_says_the_names_held_by_the_api_are_stale_only_when_they_are(
+    api: FakeApi,
+) -> None:
+    client = ApiClient(api.url, TOKEN)
+
+    client.sync("running", telegram_state="connected", chats_stale=True)
+    client.sync("running", telegram_state="connected", chats_stale=False)
+    client.sync("running", telegram_state="connected")
+
+    assert [r.get("chats_stale", "absent") for r in api.reports] == [True, "absent", "absent"]
+
+
 def test_the_reply_says_whether_the_owner_asked_for_a_new_reading(api: FakeApi) -> None:
     client = ApiClient(api.url, TOKEN)
     assert client.sync("stopped").refresh_chats is False

@@ -17,6 +17,7 @@ CHATS = [Chat("-1001000000001", "Ofertas", "channel", False)]
 class TelegramClient:
     def __init__(self) -> None:
         self.reports: list[tuple[str, str | None]] = []
+        self.stale: list[bool] = []
         self.command: Command | None = None
         self.refresh = False
         self.sent: list[list[Chat]] = []
@@ -30,9 +31,11 @@ class TelegramClient:
         last_event: str | None = None,
         closing: bool = False,
         telegram_state: str | None = None,
+        chats_stale: bool = False,
     ) -> SyncReply:
         self.order.append("sync")
         self.reports.append((state, telegram_state))
+        self.stale.append(chats_stale)
         return SyncReply(self.command, 3.0, self.refresh)
 
     def put_chats(self, chats: list[Chat]) -> str:
@@ -49,13 +52,17 @@ class FakeMonitor:
         self.state: str | None = "connected"
         self.reading: Reading | None = None
         self.refreshes = 0
+        self.chats_stale = False
+        self.outcomes: list[bool] = []  # `stored` of each delivery
 
     def pending(self) -> Reading | None:
         return self.reading
 
-    def delivered(self, reading: Reading) -> None:
+    def delivered(self, reading: Reading, *, stored: bool = True) -> None:
+        self.outcomes.append(stored)
         if self.reading is reading:
             self.reading = None
+            self.chats_stale = self.chats_stale and not stored
 
     def request_refresh(self) -> None:
         self.refreshes += 1
@@ -155,6 +162,23 @@ def test_a_list_the_api_refuses_as_invalid_is_dropped_and_said_once(
 
     assert len(client.sent) == 1 and monitor.reading is None
     assert sum("recusou" in line for line in logs) == 1
+    assert monitor.outcomes == [False]  # refused is not stored: the old names stay out
+
+
+def test_every_report_says_whether_the_names_on_the_server_may_be_of_another_account(
+    runner: tuple[Runner, FakeSupervisor], client: TelegramClient, monitor: FakeMonitor
+) -> None:
+    loop, _ = runner
+    monitor.chats_stale = True  # the account changed and its list has not arrived
+    loop.step()
+    loop.step()
+    monitor.reading = Reading(CHATS)
+    loop.step()  # told stale, then the list goes: in this order, never the other way round
+    loop.step()
+
+    assert client.stale == [True, True, True, False]
+    assert client.order == ["sync", "sync", "sync", "put", "sync"]
+    assert monitor.outcomes == [True]
 
 
 def test_the_panels_request_for_a_new_reading_reaches_the_watcher(

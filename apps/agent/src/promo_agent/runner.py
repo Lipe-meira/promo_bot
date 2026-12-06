@@ -25,6 +25,7 @@ class Client(Protocol):
         last_event: str | None = None,
         closing: bool = False,
         telegram_state: str | None = None,
+        chats_stale: bool = False,
     ) -> SyncReply: ...
 
     def put_chats(self, chats: list[Chat]) -> str: ...
@@ -35,8 +36,10 @@ class Telegram(Protocol):
 
     @property
     def state(self) -> str | None: ...
+    @property
+    def chats_stale(self) -> bool: ...
     def pending(self) -> Reading | None: ...
-    def delivered(self, reading: Reading) -> None: ...
+    def delivered(self, reading: Reading, *, stored: bool = True) -> None: ...
     def request_refresh(self) -> None: ...
 
 
@@ -82,7 +85,11 @@ class Runner:
             reply = self._client.sync(self._process.state, self._done, self._event)
         else:
             reply = self._client.sync(
-                self._process.state, self._done, self._event, telegram_state=self._telegram.state
+                self._process.state,
+                self._done,
+                self._event,
+                telegram_state=self._telegram.state,
+                chats_stale=self._telegram.chats_stale,
             )
         if not self._connected:
             self._connected = True
@@ -121,8 +128,9 @@ class Runner:
         if outcome == "stored":
             self._telegram.delivered(reading)
         elif outcome == "invalid":
-            # Sending the same list again could only be refused again.
-            self._telegram.delivered(reading)
+            # Sending the same list again could only be refused again; and nothing was stored,
+            # so the names the API may still hold stay reported as stale.
+            self._telegram.delivered(reading, stored=False)
             self._log("A API recusou a lista de canais; ela não será reenviada.")
 
     def _begin_stop(self, command: Command) -> bool:

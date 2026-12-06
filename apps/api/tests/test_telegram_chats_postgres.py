@@ -272,6 +272,85 @@ async def test_a_telegram_that_cannot_be_reached_also_drops_the_names(
     assert await rows(engine, "SELECT 1 FROM telegram_available_chats") == []
 
 
+async def test_an_agent_that_says_the_names_are_stale_drops_them_and_stays_connected(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    # The account on the PC was changed while the agent ran, and the new account's list is slow
+    # to come: Telegram stays connected, but the previous account's channels must be gone.
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS, HOUSE)
+    assert len((await alice.view())["chats"]) == 2
+
+    await alice.report("connected", chats_stale=True)
+
+    assert await rows(engine, "SELECT 1 FROM telegram_available_chats") == []
+    body = await alice.view()
+    assert (body["connection"], body["chats"], body["refreshed_at"]) == ("connected", [], None)
+    assert (await alice.agent_view())["telegram_state"] == "connected"
+
+    # The new account's list, when it arrives, is what the panel lists.
+    await alice.report("connected", chats_stale=True)  # still waiting: nothing comes back
+    assert (await alice.view())["chats"] == []
+    assert (await alice.push(ALPHA)).status_code == 200
+    await alice.report("connected")
+    body = await alice.view()
+    assert [chat["chat_id"] for chat in body["chats"]] == [ALPHA["chat_id"]]
+    assert body["refreshed_at"] is not None
+
+
+async def test_a_report_that_does_not_say_stale_keeps_the_list(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS)
+
+    await alice.report("connected")
+    await alice.report("connected", chats_stale=False)
+
+    assert [chat["chat_id"] for chat in (await alice.view())["chats"]] == [OFFERS["chat_id"]]
+
+
+async def test_stale_names_are_dropped_even_from_a_report_that_says_nothing_about_telegram(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS)
+
+    await alice.report(None, chats_stale=True)
+
+    assert await rows(engine, "SELECT 1 FROM telegram_available_chats") == []
+    assert (await alice.agent_view())["telegram_state"] == "connected"  # state left as it was
+
+
+async def test_a_refresh_asked_before_the_account_changed_is_answered_by_the_new_accounts_list(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS)
+    assert (await alice.refresh()).status_code == 200
+
+    reply = await alice.report("connected", chats_stale=True)
+
+    assert reply["refresh_chats"] is True  # the click is still served, by the new account
+    assert (await alice.view())["refresh_pending"] is True
+    await alice.push(HOUSE)
+    assert (await alice.report("connected"))["refresh_chats"] is False
+
+
+async def test_one_workspaces_stale_report_leaves_the_names_of_another_untouched(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token, ALICE)
+    bob = await owner(client, engine, make_token, BOB)
+    await alice.connected(OFFERS)
+    await bob.connected(ALPHA)
+
+    await alice.report("connected", chats_stale=True)
+
+    assert (await alice.view())["chats"] == []
+    assert [c["chat_id"] for c in (await bob.view())["chats"]] == [ALPHA["chat_id"]]
+
+
 async def test_the_list_comes_back_by_itself_when_the_agent_returns_after_a_silence(
     client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
 ) -> None:

@@ -308,6 +308,10 @@ class AgentSync(BaseModel):
     closing: bool = Field(default=False, strict=True)
     # Absent in agents that predate the Telegram connection: the state is then left as it was.
     telegram_state: TelegramState | None = None
+    # True while the names this API holds may be of an account that is no longer the one on the
+    # PC (it was changed and the new account's list has not arrived): they are dropped, and the
+    # state is left alone, since the new account may well be connected.
+    chats_stale: bool = Field(default=False, strict=True)
 
 
 class AgentCommandOut(BaseModel):
