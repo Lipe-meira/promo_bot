@@ -8,8 +8,10 @@ e, pelo painel, escolher por nome várias origens e um canal privado de teste co
 `a638b0b` (`origin/main`, merge do PR #21). Nenhum PR aberto cobria a tarefa quando começou (o #9 é a especificação
 S1; o #22 continua Draft sem merge e não é trabalho pendente).
 
-**Publicação: NADA foi publicado.** Sem `push`, sem PR, sem merge, sem deploy, sem migration em banco real e
-**sem teste com a conta real do Telegram**, por pedido expresso do dono. Os commits existem só neste checkout.
+**Publicação em 06/12/2026:** branch publicada pelo proprietário. O GitHub confirmou o SHA
+`352e27577dc71d262176c9360ade9c13700f190e` com os quatro commits da tarefa. A revisão segue no
+[PR #23 (Draft)](https://github.com/Lipe-meira/promo_bot/pull/23). O estado do CI fica na aba Checks do PR.
+Merge, deploy, migration em banco real e teste com a conta real do Telegram ainda dependem de autorização.
 
 | Commit | Conteúdo |
 | --- | --- |
@@ -17,9 +19,8 @@ S1; o #22 continua Draft sem merge e não é trabalho pendente).
 | `2e3b5d3` | `feat(agent)`: `telegram login/logout/status`, DPAPI, QR, monitor, porta Telethon, entrega da lista |
 | `e4fa4bb` | `feat(web)`: seletor por nome, selo dos estados, cliente tipado, mensagens |
 
-O último commit de código verificado antes deste registro é o **HEAD da branch antes do commit de documentação**
-(`git log -1 --format=%H -- apps/web` dá o do painel; o SHA completo e o do commit que contém este arquivo vêm do
-Git: `git rev-parse HEAD`, `git log -1 --format=%H -- docs/continuity/telegram-connect.md`).
+O commit `352e2757` fecha as lacunas de testes encontradas na validação local e inclui o primeiro checkpoint.
+Consulte o PR para o SHA atual da branch.
 
 ## Decisões
 
@@ -110,5 +111,5 @@ credencial reais. `git diff --check` limpo (só os avisos de fim de linha LF/CRL
 - Antes do deploy: ordem `0004` → API → web → agente novo; a API antiga funciona com o banco novo, e um agente
   antigo aparece como "Telegram desconectado".
 
-**Próximo passo, com autorização:** publicar a branch e abrir PR Draft; só depois decidir migration, deploy e o
-primeiro teste real com a conta do dono (a escolher o que registrar de volta neste arquivo).
+**Próximo passo:** concluir a revisão e conferir o CI do PR #23. Depois, confirmar com o proprietário
+a política de retenção dos nomes dos canais e decidir a migration, o deploy e o primeiro teste real do piloto.
