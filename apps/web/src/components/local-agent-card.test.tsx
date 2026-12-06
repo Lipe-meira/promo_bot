@@ -315,4 +315,66 @@ describe("local agent card", () => {
 
     expect(api.calls.length).toBe(before);
   });
+
+  describe("the Telegram connection on the agent's PC", () => {
+    it.each([
+      ["connected", "Conectado ao Telegram"],
+      ["disconnected", "Telegram desconectado"],
+      ["unreachable", "Telegram desconectado"],
+      ["unknown", "Telegram desconectado"], // an older agent that never says
+    ] as const)("shows %s as %s", async (telegram_state, label) => {
+      api.setAgent(workspaceId, {
+        paired: true,
+        connected: true,
+        process_state: "stopped",
+        telegram_state,
+      });
+      card();
+
+      expect(await screen.findByText(label)).toBeVisible();
+    });
+
+    it("tells where the QR and the password are asked when Telegram is disconnected", async () => {
+      api.setAgent(workspaceId, {
+        paired: true,
+        connected: true,
+        process_state: "stopped",
+        telegram_state: "disconnected",
+      });
+      card();
+
+      expect(await screen.findByText("uv run promo-agent telegram login")).toBeVisible();
+      expect(screen.getByText(/QR e a senha de duas etapas aparecem no PC, nunca aqui/)).toBeVisible();
+    });
+
+    it("says nothing about Telegram when the agent itself is not answering", async () => {
+      api.setAgent(workspaceId, {
+        paired: true,
+        connected: false,
+        process_state: "unknown",
+        telegram_state: "unknown",
+      });
+      card();
+
+      expect(await screen.findByText("Agente desconectado")).toBeVisible();
+      expect(screen.queryByText(/Telegram desconectado/)).toBeNull();
+      expect(screen.queryByText("Conectado ao Telegram")).toBeNull();
+    });
+
+    it("stops claiming Telegram is connected as soon as the agent goes silent", async () => {
+      api.setAgent(workspaceId, {
+        paired: true,
+        connected: true,
+        process_state: "stopped",
+        telegram_state: "connected",
+      });
+      card();
+      expect(await screen.findByText("Conectado ao Telegram")).toBeVisible();
+
+      api.setAgent(workspaceId, { connected: false, process_state: "unknown", telegram_state: "unknown" });
+
+      await waitFor(() => expect(screen.queryByText("Conectado ao Telegram")).toBeNull());
+      expect(screen.getByText("Agente desconectado")).toBeVisible();
+    });
+  });
 });

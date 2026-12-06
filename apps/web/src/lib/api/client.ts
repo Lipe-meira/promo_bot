@@ -2,6 +2,7 @@ import { tokenIdentity } from "./token";
 import type {
   AgentAction,
   AgentStatus,
+  AvailableChats,
   Capabilities,
   ErrorEnvelope,
   Me,
@@ -86,6 +87,8 @@ export interface ApiClient {
   addSourceChannel(id: string, chatId: string): Promise<TelegramChannels>;
   removeSourceChannel(id: string, chatId: string): Promise<TelegramChannels>;
   setDestinationChannel(id: string, chatId: string): Promise<TelegramChannels>;
+  getTelegramChats(id: string): Promise<AvailableChats>;
+  refreshTelegramChats(id: string): Promise<AvailableChats>;
   getAgent(id: string): Promise<AgentStatus>;
   createPairingCode(id: string): Promise<PairingCode>;
   removeAgent(id: string): Promise<AgentStatus>;
@@ -197,6 +200,9 @@ export function createApiClient(
       request<TelegramChannels>("PUT", `${workspace(id)}/telegram-channels/destination`, {
         chat_id: chatId,
       }),
+    getTelegramChats: (id) => request<AvailableChats>("GET", `${workspace(id)}/telegram-chats`),
+    refreshTelegramChats: (id) =>
+      request<AvailableChats>("POST", `${workspace(id)}/telegram-chats/refresh`),
     getAgent: (id) => request<AgentStatus>("GET", `${workspace(id)}/agent`),
     createPairingCode: (id) => request<PairingCode>("POST", `${workspace(id)}/agent/pairing-code`),
     removeAgent: (id) => request<AgentStatus>("DELETE", `${workspace(id)}/agent`),
@@ -217,6 +223,8 @@ export const USED_OPERATIONS = [
   "POST /v1/workspaces/{workspace_id}/telegram-channels/sources",
   "DELETE /v1/workspaces/{workspace_id}/telegram-channels/sources/{chat_id}",
   "PUT /v1/workspaces/{workspace_id}/telegram-channels/destination",
+  "GET /v1/workspaces/{workspace_id}/telegram-chats",
+  "POST /v1/workspaces/{workspace_id}/telegram-chats/refresh",
   "GET /v1/workspaces/{workspace_id}/agent",
   "DELETE /v1/workspaces/{workspace_id}/agent",
   "POST /v1/workspaces/{workspace_id}/agent/pairing-code",

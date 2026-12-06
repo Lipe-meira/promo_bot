@@ -9,6 +9,7 @@ import { apiBaseUrl } from "@/lib/config";
 import { useSession } from "@/lib/session";
 
 import { ErrorView, LoadingView } from "./states";
+import { connectionOfAgent, TelegramConnectionStatus } from "./telegram-connection";
 
 const POLL_MS = 3000;
 const TIMEOUT_MS = 10_000;
@@ -139,6 +140,9 @@ export function LocalAgentCard({
     });
 
   const live = agent !== null && readError === null && agent.connected;
+  // Only an agent that is answering can say anything about Telegram; otherwise the badge above
+  // ("Agente desconectado") is already the whole truth.
+  const telegram = live ? connectionOfAgent(agent, false) : null;
   const processState = live ? agent.process_state : "unknown";
   const pending = live ? agent.pending_action : null;
   // A pending stop takes no other command: only the agent's confirmation ends it.
@@ -177,6 +181,7 @@ export function LocalAgentCard({
             Processo de teste:{" "}
             <strong>{stopping ? "parando" : PROCESS_LABELS[processState]}</strong>
           </p>
+          {telegram ? <TelegramConnectionStatus connection={telegram} /> : null}
           {pending ? (
             <p className="muted" role="status">
               {stopping
