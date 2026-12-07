@@ -65,6 +65,7 @@ describe("frontend/backend contract", () => {
       "AGENT_NOT_PAIRED",
       "AGENT_OFFLINE",
       "AGENT_STOPPING",
+      "TELEGRAM_NOT_CONNECTED",
       "DATABASE_UNAVAILABLE",
       "SOURCE_CHANNEL_DUPLICATE",
       "SOURCE_CHANNEL_LIMIT",

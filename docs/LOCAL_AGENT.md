@@ -93,7 +93,87 @@ Um processo que termina sozinho **não é reiniciado**; o painel avisa.
   no servidor, apenas o hash SHA-256. Do código de pareamento o servidor também guarda só o hash.
 - O agente não segue redirecionamentos nem usa proxy do ambiente, para o token não ir a outro endereço.
 
+## Telegram: conexão e escolha de canais
+
+O agente também conecta a **conta do Telegram do dono, no PC**, e informa quais canais ela consegue ler. É
+leitura apenas: nada é publicado, e o bot real continua sem ligação com os botões do painel.
+
+```
+promo-agent telegram login   ── QR e senha de duas etapas aparecem NO PC ──▶ sessão cifrada no PC
+promo-agent run  ── estado do Telegram + lista de canais (só nomes) ──▶ API ──▶ painel
+```
+
+### Conectar (no PC)
+
+- `uv run promo-agent telegram login` pede `api_id` e `api_hash` (de <https://my.telegram.org>, **por conta**;
+  digitados, nunca como argumento), desenha o **QR no terminal** e, se houver, pede a **senha de duas etapas**
+  sem eco. Um QR vence em poucos segundos: o comando desenha outro (até 6 vezes). A senha tem 3 tentativas.
+- Depois de conectado, a sessão é guardada em `%LOCALAPPDATA%\PromoBotAgent\telegram.session`, **cifrada com
+  DPAPI** para o usuário do Windows (mesmo mecanismo do token do agente). Só é gravada quando o login termina
+  com sucesso; um login interrompido não deixa nada.
+- QR, senha, `api_hash` e sessão **nunca saem do PC**: o relatório do agente não tem campo para eles (um teste
+  confere que nenhum corpo enviado à API os contém) e os registros do agente só trazem o tipo do erro.
+- A sessão aparece no celular em *Configurações → Dispositivos* como **"Promo Bot (agente local)"**.
+  `promo-agent telegram logout` encerra a sessão lá e apaga o arquivo; `telegram status` só diz se há sessão
+  guardada (não fala com o Telegram). Se o arquivo não puder ser aberto (outro usuário do Windows), o agente
+  trata como desconectado e pede um novo login.
+- O login pode ser feito com `promo-agent run` em andamento: o agente percebe o arquivo novo em até 30 s.
+  Dois logins (ou um login e um logout) ao mesmo tempo são recusados.
+- **Trocar de conta com o agente rodando:** ao perceber a sessão nova, o agente passa a avisar a API, em cada
+  relatório (`chats_stale`), que os nomes guardados lá podem ser de outra conta, e a API os apaga na hora. O
+  estado continua **Conectado ao Telegram**, porque a conta nova está conectada; o painel mostra "Aguardando a
+  lista de canais da conta conectada no PC…" até a lista nova chegar, mesmo que o Telegram mande esperar
+  (`FloodWait`) antes de listar. O aviso só para quando a API guarda uma lista lida da conta atual. O mesmo vale
+  para um agente que acaba de iniciar: a conta pode ter mudado enquanto ele estava parado.
+
+### O que o painel mostra
+
+| Selo | Quando |
+| --- | --- |
+| **Conectado ao Telegram** | agente conectado e a conta respondeu na última verificação (a cada 30 s) |
+| **Telegram desconectado** | agente conectado, mas sem sessão, sessão encerrada ou Telegram sem resposta (o texto distingue) |
+| **Agente offline** | sem notícia do agente há 12 s: o estado do Telegram é **desconhecido**, nunca "desconectado" |
+| **Agente não pareado** | nenhum agente neste workspace |
+
+No Dashboard o estado do Telegram aparece no cartão do agente, só com o agente conectado. Em **Configurações →
+Canais do Telegram** o seletor mostra o mesmo selo com a instrução do que fazer.
+
+### Escolher canais pelo nome
+
+- O agente lê os diálogos da conta, **só canais e supergrupos** (até 500; ids no formato do cadastro), e envia
+  `PUT /v1/agent/telegram-chats`. A cada 10 min, ou quando o painel pede **Atualizar lista**.
+- O painel lista por nome (com tipo, público/privado e o ID, para distinguir homônimos), filtra sem diferenciar
+  maiúsculas e acentos, deixa marcar **várias origens** e **um** destino privado de teste. Origens são
+  cadastradas uma a uma, parando na primeira recusa (o painel diz quantas entraram); o limite de 50 origens é
+  respeitado antes de enviar. Nada ficou diferente no cadastro: escolher é a mesma gravação que digitar o ID, e
+  a **digitação manual continua disponível**, inclusive com o Telegram desconectado.
+- **A permissão de publicação no destino continua não verificada.** Aparecer na lista só prova que a conta do
+  dono lê o canal, não que o bot publica nele. Um canal público escolhido como destino recebe um aviso, não uma
+  proibição.
+
+### O que o servidor guarda, e por quanto tempo
+
+- Tabela `telegram_available_chats`: por workspace, id, **título** (nome do canal, que pode ser sensível),
+  tipo e se é privado. Títulos são normalizados (NFC, sem controles nem marcadores bidirecionais, 64
+  caracteres) e exibidos como texto, nunca como HTML.
+- **Os nomes só existem enquanto o agente informa Telegram conectado.** São apagados quando ele informa
+  desconectado, quando ele informa `chats_stale` (troca de conta, ver acima), no novo pareamento (outro PC pode
+  ter outra conta) e ao remover o agente. Com o agente silencioso por mais de 12 s a API responde `agent_offline`
+  e **não devolve nomes**, mesmo que ainda existam. `connected` com lista vazia e `refreshed_at` nulo significa
+  "ainda não li"; só `refreshed_at` preenchido com lista vazia significa "a conta não tem canais".
+- O agente só escreve na lista do **próprio workspace**: o token é o endereço, não há id de workspace no corpo.
+  O painel só lê com sessão Clerk e participação no workspace (404 para o de outra pessoa).
+- O pedido de atualização vale 5 min e só é aceito com agente conectado **e** Telegram conectado (409
+  `AGENT_NOT_PAIRED`, `AGENT_OFFLINE` ou `TELEGRAM_NOT_CONNECTED`); nada fica esperando um PC desligado.
+- O corpo de `PUT /v1/agent/telegram-chats` pode ter até 192 KiB; as demais rotas continuam em 16 KiB.
+
 ## Implantação (não executada; exige autorização própria)
+
+A migration `0004` acrescenta `agents.telegram_state`, `chats_refresh_requested_at`, `chats_refreshed_at` e a
+tabela `telegram_available_chats` (só colunas anuláveis e tabela nova: a API antiga continua funcionando com o
+banco novo). Ordem: aplicar a `0004` no Neon, implantar a API, depois a web, e instalar o agente novo no PC
+(`uv sync` traz `telethon` e `segno`). Um agente antigo não informa o estado do Telegram: o painel o mostra
+como **Telegram desconectado**.
 
 A migration `0003` cria `agents` e `agent_pairing_codes`. Como o `/readyz` compara a revisão do banco com a
 do código, a ordem é: aplicar a `0003` no Neon (ver
@@ -105,6 +185,12 @@ painel novo e a API antiga, uma parada longa ainda volta a aparecer como "em exe
 ## Limites
 
 - Só Windows, em primeiro plano: não é serviço, não inicia com o sistema. Fechar a janela encerra tudo.
+- Telegram: o login e a leitura de canais **não foram testados com uma conta real** (só com Telegram simulado
+  e com o Telethon por trás de uma interface falsa). O desenho do QR, a senha de duas etapas e a lista de
+  diálogos seguem a API documentada do Telethon 1.46; o primeiro teste real é uma etapa à parte, com
+  autorização. Com `FloodWait` o agente informa "sem resposta" e tenta de novo, sem esperar dentro do
+  Telegram. Mais de 500 canais: os 500 primeiros por ordem de atividade. A sessão do agente é separada da do
+  bot e da de qualquer outro cliente.
 - Um agente que continua conectado mas nunca confirma deixaria o painel em **parando**; a saída é **Remover
   agente** ou fechar o agente no PC.
 - O painel pode levar até cerca de 12 s para perceber que um agente morreu sem se despedir.

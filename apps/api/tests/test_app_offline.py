@@ -32,6 +32,8 @@ PROTECTED: list[tuple[str, str, dict[str, Any] | None]] = [
     ("GET", f"/v1/workspaces/{WORKSPACE_ID}/status", None),
     ("GET", f"/v1/workspaces/{WORKSPACE_ID}/capabilities", None),
     ("GET", f"/v1/workspaces/{WORKSPACE_ID}/telegram-channels", None),
+    ("GET", f"/v1/workspaces/{WORKSPACE_ID}/telegram-chats", None),
+    ("POST", f"/v1/workspaces/{WORKSPACE_ID}/telegram-chats/refresh", None),
     ("GET", f"/v1/workspaces/{WORKSPACE_ID}/agent", None),
     ("DELETE", f"/v1/workspaces/{WORKSPACE_ID}/agent", None),
     ("POST", f"/v1/workspaces/{WORKSPACE_ID}/agent/pairing-code", None),
@@ -359,12 +361,15 @@ def test_the_contract_exposes_the_expected_operations_and_error_envelope(
         "POST /v1/workspaces/{workspace_id}/telegram-channels/sources",
         "DELETE /v1/workspaces/{workspace_id}/telegram-channels/sources/{chat_id}",
         "PUT /v1/workspaces/{workspace_id}/telegram-channels/destination",
+        "GET /v1/workspaces/{workspace_id}/telegram-chats",
+        "POST /v1/workspaces/{workspace_id}/telegram-chats/refresh",
         "GET /v1/workspaces/{workspace_id}/agent",
         "DELETE /v1/workspaces/{workspace_id}/agent",
         "POST /v1/workspaces/{workspace_id}/agent/pairing-code",
         "POST /v1/workspaces/{workspace_id}/agent/commands",
         "POST /v1/agent/pair",
         "POST /v1/agent/sync",
+        "PUT /v1/agent/telegram-chats",
     }
     schemas = document["components"]["schemas"]
     assert schemas["WorkspaceCreate"]["additionalProperties"] is False
@@ -383,6 +388,8 @@ def test_the_contract_exposes_the_expected_operations_and_error_envelope(
     paths = document["paths"]
     assert "security" not in paths["/v1/agent/pair"]["post"]
     assert paths["/v1/agent/sync"]["post"]["security"] == [{"AgentToken": []}]
+    assert paths["/v1/agent/telegram-chats"]["put"]["security"] == [{"AgentToken": []}]
+    assert schemas["AvailableChatsIn"]["additionalProperties"] is False
     for path, item in paths.items():
         if path.startswith("/v1/") and not path.startswith("/v1/agent/"):
             for operation in item.values():

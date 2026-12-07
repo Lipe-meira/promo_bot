@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
-from promo_api import local_agent, telegram_channels, workspaces
+from promo_api import local_agent, telegram_channels, telegram_chats, workspaces
 from promo_api.auth.clerk_backend import ClerkBackendClient, PrimaryEmailVerifier
 from promo_api.auth.tokens import (
     ClerkTokenVerifier,
@@ -43,6 +43,9 @@ from promo_api.schemas import (
     AgentStatusOut,
     AgentSync,
     AgentSyncOut,
+    AvailableChatsIn,
+    AvailableChatsOut,
+    AvailableChatsStoredOut,
     CapabilitiesOut,
     ChatIdBody,
     HealthOut,
@@ -299,6 +302,28 @@ def create_app(
         return await telegram_channels.set_destination(db, user.id, workspace_id, body.chat_id)
 
     @app.get(
+        "/v1/workspaces/{workspace_id}/telegram-chats",
+        response_model=AvailableChatsOut,
+        tags=["telegram"],
+        responses=_WORKSPACE_ERRORS,
+    )
+    async def get_available_chats(
+        db: Db, user: CurrentUser, workspace_id: UUID
+    ) -> AvailableChatsOut:
+        return await telegram_chats.get_for_user(db, user.id, workspace_id)
+
+    @app.post(
+        "/v1/workspaces/{workspace_id}/telegram-chats/refresh",
+        response_model=AvailableChatsOut,
+        tags=["telegram"],
+        responses={**_WORKSPACE_ERRORS, 409: {"model": ErrorResponse}},
+    )
+    async def refresh_available_chats(
+        db: Db, user: CurrentUser, workspace_id: UUID
+    ) -> AvailableChatsOut:
+        return await telegram_chats.request_refresh(db, user.id, workspace_id)
+
+    @app.get(
         "/v1/workspaces/{workspace_id}/agent",
         response_model=AgentStatusOut,
         tags=["agent"],
@@ -406,5 +431,23 @@ def create_app(
             raise
         limiter.trust(local_agent.digest(token))
         return answer
+
+    @app.put(
+        "/v1/agent/telegram-chats",
+        response_model=AvailableChatsStoredOut,
+        tags=["agent"],
+        responses={**_AGENT_ERRORS, 409: {"model": ErrorResponse}},
+    )
+    async def put_available_chats(
+        db: Db, token: Annotated[str, Depends(limit_sync)], body: AvailableChatsIn
+    ) -> AvailableChatsStoredOut:
+        try:
+            stored = await telegram_chats.replace_for_agent(db, token, body)
+        except ApiError as error:
+            if error.status_code == 401:
+                limiter.distrust(local_agent.digest(token))
+            raise
+        limiter.trust(local_agent.digest(token))
+        return stored
 
     return app

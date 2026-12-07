@@ -1,6 +1,6 @@
 import { vi } from "vitest";
 
-import type { Capability, Workspace } from "@/lib/api/types";
+import type { AvailableChat, Capability, Workspace } from "@/lib/api/types";
 
 import { userOfAuthorization } from "./tokens";
 
@@ -17,6 +17,7 @@ interface AgentState {
   paired: boolean;
   connected: boolean;
   process_state: "running" | "stopped" | "unknown";
+  telegram_state: "connected" | "disconnected" | "unreachable" | "unknown";
   pending_action: "start" | "stop" | null;
   last_seen_at: string | null;
   last_event: "start_failed" | "exited" | null;
@@ -25,6 +26,7 @@ const NO_AGENT: AgentState = {
   paired: false,
   connected: false,
   process_state: "unknown",
+  telegram_state: "unknown",
   pending_action: null,
   last_seen_at: null,
   last_event: null,
@@ -32,6 +34,11 @@ const NO_AGENT: AgentState = {
 interface ChannelState {
   sources: { chat_id: string; created_at: string }[];
   destination: { chat_id: string; updated_at: string } | null;
+}
+interface ChatsState {
+  chats: AvailableChat[];
+  refreshed_at: string | null;
+  refresh_pending: boolean;
 }
 const CHAT_ID = /^-100[1-9][0-9]{0,14}$/;
 const MAX_SOURCES = 50;
@@ -64,9 +71,12 @@ export class FakeApi {
   workspaces = new Map<string, Workspace>(); // by owner user
   /** Registered Telegram channels, by workspace id (the API scopes them the same way). */
   channels = new Map<string, ChannelState>();
+  /** The channels the account on each workspace's PC could read, as the agent reported them. */
+  telegramChats = new Map<string, ChatsState>();
   /** The local agent of each workspace, as the API would describe it. */
   agents = new Map<string, AgentState>();
-  /** Answer reads of the agent with the state at arrival, not at reply (a slow poll). */
+  /** Answer reads of the agent and of its channel list with what was true at arrival, not at reply
+   * (a slow poll). */
   snapshotReads = false;
   failNext: Reply | null = null;
   failPath: { match: RegExp; reply: Reply } | null = null;
@@ -88,7 +98,7 @@ export class FakeApi {
     const body = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     this.calls.push({ method, path, headers, body, init });
     const early =
-      this.snapshotReads && method === "GET" && path.endsWith("/agent")
+      this.snapshotReads && method === "GET" && /\/(agent|telegram-chats)$/.test(path)
         ? structuredClone(this.route(method, path, headers.Authorization ?? "", body))
         : null;
     if (this.delayMs) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
@@ -135,12 +145,15 @@ export class FakeApi {
       return json(201, created);
     }
     const match =
-      /^\/v1\/workspaces\/([^/]+)(\/status|\/capabilities|\/telegram-channels(?:\/sources(?:\/[^/]+)?|\/destination)?|\/agent(?:\/pairing-code|\/commands)?)?$/.exec(
+      /^\/v1\/workspaces\/([^/]+)(\/status|\/capabilities|\/telegram-channels(?:\/sources(?:\/[^/]+)?|\/destination)?|\/telegram-chats(?:\/refresh)?|\/agent(?:\/pairing-code|\/commands)?)?$/.exec(
         path,
       );
     if (!match || !own || own.id !== match[1]) return error(404, "WORKSPACE_NOT_FOUND");
     if (match[2]?.startsWith("/agent")) {
       return this.agentRoute(method, match[2].slice("/agent".length), own.id, body);
+    }
+    if (match[2]?.startsWith("/telegram-chats")) {
+      return this.chatsRoute(method, match[2].slice("/telegram-chats".length), own.id);
     }
     if (match[2]?.startsWith("/telegram-channels")) {
       return this.channelsRoute(method, match[2].slice("/telegram-channels".length), own.id, body);
@@ -226,6 +239,65 @@ export class FakeApi {
       return view();
     }
     return error(404, "NOT_FOUND");
+  }
+
+  /** Replies like the API for the channels the PC reported: names only while Telegram is
+   * connected on an online agent, and a refresh only when somebody could answer it. */
+  private chatsRoute(method: string, rest: string, workspaceId: string): Reply {
+    const agent = this.agents.get(workspaceId) ?? NO_AGENT;
+    const known = this.telegramChats.get(workspaceId) ?? {
+      chats: [],
+      refreshed_at: null,
+      refresh_pending: false,
+    };
+    const connection = !agent.paired
+      ? "agent_not_paired"
+      : !agent.connected
+        ? "agent_offline"
+        : agent.telegram_state === "unknown"
+          ? "disconnected"
+          : agent.telegram_state;
+    const listed = connection === "connected";
+    const view = () =>
+      json(200, {
+        workspace_id: workspaceId,
+        connection,
+        chats: listed ? known.chats : [],
+        refreshed_at: listed ? known.refreshed_at : null,
+        refresh_pending: listed && known.refresh_pending,
+        max_chats: 500,
+        publish_permission: "not_verified",
+      });
+    if (method === "GET" && rest === "") return view();
+    if (method === "POST" && rest === "/refresh") {
+      if (!agent.paired) return error(409, "AGENT_NOT_PAIRED");
+      if (!agent.connected) return error(409, "AGENT_OFFLINE");
+      if (!listed) return error(409, "TELEGRAM_NOT_CONNECTED");
+      this.telegramChats.set(workspaceId, { ...known, refresh_pending: true });
+      known.refresh_pending = true;
+      return view();
+    }
+    return error(404, "NOT_FOUND");
+  }
+
+  /** The PC reported this list (what `PUT /v1/agent/telegram-chats` stores). */
+  seedChats(workspaceId: string, chats: AvailableChat[], refreshPending = false) {
+    this.telegramChats.set(workspaceId, {
+      chats,
+      refreshed_at: new Date().toISOString(),
+      refresh_pending: refreshPending,
+    });
+  }
+
+  /** The agent said (`chats_stale`) that the names held may be of another account: the API drops
+   * them and the state stays as it was, `connected` until the new account's list is reported. */
+  withdrawChats(workspaceId: string) {
+    const known = this.telegramChats.get(workspaceId);
+    this.telegramChats.set(workspaceId, {
+      chats: [],
+      refreshed_at: null,
+      refresh_pending: known?.refresh_pending ?? false,
+    });
   }
 
   setAgent(workspaceId: string, changes: Partial<AgentState>) {

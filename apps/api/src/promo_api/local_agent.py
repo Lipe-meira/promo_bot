@@ -18,7 +18,13 @@ from sqlalchemy import ColumnElement, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from promo_api.db.models import Agent, AgentPairingCode, Workspace, WorkspaceMembership
+from promo_api.db.models import (
+    Agent,
+    AgentPairingCode,
+    TelegramAvailableChat,
+    Workspace,
+    WorkspaceMembership,
+)
 from promo_api.errors import ApiError
 from promo_api.schemas import (
     AgentAction,
@@ -39,6 +45,9 @@ OFFLINE_AFTER = timedelta(seconds=12)
 #: is removed or replaced), so the panel never takes a slow stop for a process left running.
 COMMAND_TTL = timedelta(seconds=30)
 PAIRING_CODE_TTL = timedelta(minutes=10)
+#: A request for a new reading of the channel list that the agent did not serve within this time
+#: is dropped, never served long after the click.
+REFRESH_TTL = timedelta(minutes=5)
 
 TOKEN_PREFIX = "pbagent_"
 # No 0/O or 1/I/L: the code is read from the screen and typed. 12 characters are ~59 bits,
@@ -85,9 +94,9 @@ async def _authorize(
 
 async def _load(
     session: AsyncSession, where: ColumnElement[bool], *, lock: bool
-) -> tuple[Agent, bool, bool] | None:
-    """The agent plus two facts: connected, command still valid (times judged by the database
-    clock)."""
+) -> tuple[Agent, bool, bool, bool] | None:
+    """The agent plus three facts: connected, command still valid, refresh request still valid
+    (times judged by the database clock)."""
 
     query = select(
         Agent,
@@ -99,15 +108,16 @@ async def _load(
             ),
             False,
         ),
+        func.coalesce(Agent.chats_refresh_requested_at > func.now() - REFRESH_TTL, False),
     ).where(where)
     if lock:
         query = query.with_for_update(of=Agent)
     row = (await session.execute(query)).one_or_none()
-    return None if row is None else (row[0], row[1], row[2])
+    return None if row is None else (row[0], row[1], row[2], row[3])
 
 
-def _status(workspace_id: UUID, loaded: tuple[Agent, bool, bool] | None) -> AgentStatusOut:
-    agent, connected, valid = loaded if loaded is not None else (None, False, False)
+def _status(workspace_id: UUID, loaded: tuple[Agent, bool, bool, bool] | None) -> AgentStatusOut:
+    agent, connected, valid, _ = loaded if loaded is not None else (None, False, False, False)
     # A report from a silent agent says nothing about now.
     live = agent if connected else None
     return AgentStatusOut.model_validate(
@@ -116,6 +126,9 @@ def _status(workspace_id: UUID, loaded: tuple[Agent, bool, bool] | None) -> Agen
             "paired": agent is not None,
             "connected": connected,
             "process_state": live.process_state if live else "unknown",
+            # An agent that never reported (an older one) is not connected to Telegram as far as
+            # anyone can tell; a silent one says nothing at all.
+            "telegram_state": (live.telegram_state or "disconnected") if live else "unknown",
             "pending_action": live.command_action if live and valid else None,
             "last_seen_at": agent.last_seen_at if agent else None,
             "last_event": live.last_event if live else None,
@@ -185,7 +198,14 @@ async def pair(session: AsyncSession, code: str) -> AgentPairedOut:
         "last_event": None,
         "command_action": None,
         "command_issued_at": None,
+        # Another PC may be on another Telegram account: nothing of the previous one is kept.
+        "telegram_state": None,
+        "chats_refresh_requested_at": None,
+        "chats_refreshed_at": None,
     }
+    await session.execute(
+        delete(TelegramAvailableChat).where(TelegramAvailableChat.workspace_id == workspace_id)
+    )
     statement = pg_insert(Agent).values(workspace_id=workspace_id, **row)
     await session.execute(
         statement.on_conflict_do_update(index_elements=[Agent.workspace_id], set_=row)
@@ -200,6 +220,9 @@ async def remove(session: AsyncSession, user_id: UUID, workspace_id: UUID) -> Ag
         delete(AgentPairingCode).where(AgentPairingCode.workspace_id == workspace_id)
     )
     await session.execute(delete(Agent).where(Agent.workspace_id == workspace_id))
+    await session.execute(
+        delete(TelegramAvailableChat).where(TelegramAvailableChat.workspace_id == workspace_id)
+    )
     await session.commit()
     return _status(workspace_id, None)
 
@@ -212,7 +235,7 @@ async def send_command(
     if loaded is None:
         await session.rollback()
         raise ApiError(409, "AGENT_NOT_PAIRED", "No agent is paired to this workspace.")
-    agent, connected, valid = loaded
+    agent, connected, valid, _ = loaded
     if not connected:
         await session.rollback()
         raise ApiError(409, "AGENT_OFFLINE", "The agent is not connected.")
@@ -230,6 +253,15 @@ async def send_command(
     return await _current(session, workspace_id)
 
 
+async def _drop_names(session: AsyncSession, agent: Agent) -> None:
+    await session.execute(
+        delete(TelegramAvailableChat).where(
+            TelegramAvailableChat.workspace_id == agent.workspace_id
+        )
+    )
+    agent.chats_refreshed_at = None
+
+
 async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyncOut:
     if not token.startswith(TOKEN_PREFIX):
         raise invalid_agent_token()
@@ -237,7 +269,7 @@ async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyn
     if loaded is None:
         await session.rollback()
         raise invalid_agent_token()
-    agent, _, valid = loaded
+    agent, _, valid, refresh_valid = loaded
     agent.process_state = report.process_state
     agent.last_event = report.last_event
     agent.last_seen_at = None if report.closing else func.now()
@@ -245,10 +277,25 @@ async def sync(session: AsyncSession, token: str, report: AgentSync) -> AgentSyn
     if report.closing or not valid or report.completed_command_id == agent.command_id:
         agent.command_action = None
         agent.command_issued_at = None
+    if report.telegram_state is not None:
+        agent.telegram_state = report.telegram_state
+    if report.telegram_state not in (None, "connected"):
+        # Names of channels are kept only while the account that can read them is there.
+        await _drop_names(session, agent)
+        agent.chats_refresh_requested_at = None
+        refresh_valid = False
+    elif report.chats_stale:
+        # Still connected, but not necessarily to the account that read these names. A click on
+        # "update" made before stays valid: the account that is there now answers it.
+        await _drop_names(session, agent)
     command = None
     if agent.command_action is not None:
         command = AgentCommandOut.model_validate(
             {"id": agent.command_id, "action": agent.command_action}
         )
     await session.commit()
-    return AgentSyncOut(command=command, poll_interval_seconds=POLL_INTERVAL_SECONDS)
+    return AgentSyncOut(
+        command=command,
+        poll_interval_seconds=POLL_INTERVAL_SECONDS,
+        refresh_chats=refresh_valid and not report.closing,
+    )

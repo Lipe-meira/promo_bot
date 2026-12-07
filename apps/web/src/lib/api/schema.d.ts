@@ -192,6 +192,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/workspaces/{workspace_id}/telegram-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Available Chats */
+        get: operations["get_available_chats_v1_workspaces__workspace_id__telegram_chats_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/workspaces/{workspace_id}/telegram-chats/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refresh Available Chats */
+        post: operations["refresh_available_chats_v1_workspaces__workspace_id__telegram_chats_refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/workspaces/{workspace_id}/agent": {
         parameters: {
             query?: never;
@@ -278,6 +312,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent/telegram-chats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Put Available Chats */
+        put: operations["put_available_chats_v1_agent_telegram_chats_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -338,6 +389,11 @@ export interface components {
              * @enum {string}
              */
             process_state: "running" | "stopped" | "unknown";
+            /**
+             * Telegram State
+             * @enum {string}
+             */
+            telegram_state: "connected" | "disconnected" | "unreachable" | "unknown";
             /** Pending Action */
             pending_action: ("start" | "stop") | null;
             /** Last Seen At */
@@ -365,12 +421,98 @@ export interface components {
              * @default false
              */
             closing: boolean;
+            /** Telegram State */
+            telegram_state?: ("connected" | "disconnected" | "unreachable") | null;
+            /**
+             * Chats Stale
+             * @default false
+             */
+            chats_stale: boolean;
         };
         /** AgentSyncOut */
         AgentSyncOut: {
             command: components["schemas"]["AgentCommandOut"] | null;
             /** Poll Interval Seconds */
             poll_interval_seconds: number;
+            /**
+             * Refresh Chats
+             * @default false
+             */
+            refresh_chats: boolean;
+        };
+        /**
+         * AvailableChatIn
+         * @description One channel or supergroup the account on the PC can read. Names are for display only.
+         */
+        AvailableChatIn: {
+            /** Chat Id */
+            chat_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "channel" | "supergroup";
+            /** Private */
+            private: boolean;
+        };
+        /** AvailableChatOut */
+        AvailableChatOut: {
+            /** Chat Id */
+            chat_id: string;
+            /** Title */
+            title: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "channel" | "supergroup";
+            /** Private */
+            private: boolean;
+        };
+        /**
+         * AvailableChatsIn
+         * @description The whole list, as the agent read it from Telegram; it replaces the previous one.
+         */
+        AvailableChatsIn: {
+            /** Chats */
+            chats: components["schemas"]["AvailableChatIn"][];
+        };
+        /**
+         * AvailableChatsOut
+         * @description Channels the connected account can read, by name. Reading them proves nothing about the
+         *     right to publish: `publish_permission` is always `not_verified`.
+         */
+        AvailableChatsOut: {
+            /**
+             * Workspace Id
+             * Format: uuid
+             */
+            workspace_id: string;
+            /**
+             * Connection
+             * @enum {string}
+             */
+            connection: "connected" | "disconnected" | "unreachable" | "agent_offline" | "agent_not_paired";
+            /** Chats */
+            chats: components["schemas"]["AvailableChatOut"][];
+            /** Refreshed At */
+            refreshed_at: string | null;
+            /** Refresh Pending */
+            refresh_pending: boolean;
+            /** Max Chats */
+            max_chats: number;
+            /**
+             * Publish Permission
+             * @constant
+             */
+            publish_permission: "not_verified";
+        };
+        /** AvailableChatsStoredOut */
+        AvailableChatsStoredOut: {
+            /** Stored */
+            stored: number;
         };
         /** CapabilitiesOut */
         CapabilitiesOut: {
@@ -1296,6 +1438,131 @@ export interface operations {
             };
         };
     };
+    get_available_chats_v1_workspaces__workspace_id__telegram_chats_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableChatsOut"];
+                };
+            };
+            /** @description Missing, invalid or expired token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authenticated but not admitted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown workspace or not a member */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    refresh_available_chats_v1_workspaces__workspace_id__telegram_chats_refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableChatsOut"];
+                };
+            };
+            /** @description Missing, invalid or expired token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Authenticated but not admitted */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unknown workspace or not a member */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_agent_v1_workspaces__workspace_id__agent_get: {
         parameters: {
             query?: never;
@@ -1616,6 +1883,66 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Too many requests; see Retry-After */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    put_available_chats_v1_agent_telegram_chats_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AvailableChatsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AvailableChatsStoredOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

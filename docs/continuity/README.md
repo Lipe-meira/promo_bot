@@ -8,6 +8,8 @@ independente `apps/api` + `apps/web`. Planos e especificações continuam em `do
 O [checkpoint do primeiro deploy de desenvolvimento](dev-preview.md) registra a auditoria e
 os bloqueios de infraestrutura, sem ampliar as autorizações dos checkpoints anteriores.
 O [checkpoint do agente local](local-agent.md) cobre o controle de um processo de teste no PC pelo painel.
+O [checkpoint do Telegram pelo agente local](telegram-connect.md) cobre a conexão da conta no PC e a escolha
+de canais por nome (branch local, sem publicação, sem teste com conta real).
 O [checkpoint da preparação do backend](saas-backend.md) cobre a API em Render Free + Neon Free
 (piloto de desenvolvimento validado, código e CI na `main`; ver o checkpoint para o estado atual), também sem
 ampliar autorizações.

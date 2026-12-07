@@ -98,6 +98,7 @@ async def test_without_a_pairing_nothing_is_connected_and_the_state_is_unknown(
         "paired": False,
         "connected": False,
         "process_state": "unknown",
+        "telegram_state": "unknown",
         "pending_action": None,
         "last_seen_at": None,
         "last_event": None,

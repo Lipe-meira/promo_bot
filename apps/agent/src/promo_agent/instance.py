@@ -1,4 +1,5 @@
-"""One agent at a time per pairing folder: two of them would mean two processes."""
+"""One agent at a time per pairing folder: two of them would mean two processes. A second named
+lock keeps two Telegram logins (or a login and a logout) from writing the session together."""
 
 from __future__ import annotations
 
@@ -13,10 +14,10 @@ class AlreadyRunning(Exception):
 
 
 @contextmanager
-def single_instance(state_dir: Path) -> Iterator[None]:
+def single_instance(state_dir: Path, name: str = "agent.lock") -> Iterator[None]:
     state_dir.mkdir(parents=True, exist_ok=True)
     # Windows releases this lock by itself if the holder dies.
-    with open(state_dir / "agent.lock", "a+b") as handle:
+    with open(state_dir / name, "a+b") as handle:
         handle.seek(0)
         try:
             msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)

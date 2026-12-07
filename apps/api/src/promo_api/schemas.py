@@ -10,7 +10,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 from zoneinfo import available_timezones
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 Role = Literal["owner"]
 
@@ -167,6 +167,89 @@ class TelegramChannelsOut(BaseModel):
     access_status: Literal["not_verified"]
 
 
+# What the paired PC says about its own Telegram session. `unreachable`: a session exists on the PC
+# but Telegram did not answer; `disconnected`: there is none, or Telegram no longer accepts it.
+TelegramState = Literal["connected", "disconnected", "unreachable"]
+ChatKind = Literal["channel", "supergroup"]
+MAX_AVAILABLE_CHATS = 500
+MAX_CHAT_TITLE = 64
+
+# Bidirectional overrides and isolates: they can make a title read differently from what it is.
+_BIDI_CONTROLS = frozenset(chr(code) for code in (*range(0x202A, 0x202F), *range(0x2066, 0x206A)))
+
+
+def _chat_title(value: str) -> str:
+    """Display text only: NFC, no control or private-use characters, whitespace collapsed. Format
+    characters that emoji sequences need (the zero-width joiner) are kept."""
+
+    kept = "".join(
+        " " if char.isspace() else char
+        for char in unicodedata.normalize("NFC", value)
+        if char not in _BIDI_CONTROLS
+        and (char.isspace() or unicodedata.category(char) not in {"Cc", "Cs", "Co", "Cn"})
+    )
+    cleaned = " ".join(kept.split())
+    if not cleaned:
+        raise ValueError("title must have visible characters")
+    return cleaned
+
+
+ChatTitle = Annotated[str, Field(max_length=MAX_CHAT_TITLE), AfterValidator(_chat_title)]
+
+
+class AvailableChatIn(_Request):
+    """One channel or supergroup the account on the PC can read. Names are for display only."""
+
+    chat_id: ChatId
+    title: ChatTitle
+    kind: ChatKind
+    private: StrictBool
+
+
+class AvailableChatsIn(_Request):
+    """The whole list, as the agent read it from Telegram; it replaces the previous one."""
+
+    chats: Annotated[list[AvailableChatIn], Field(max_length=MAX_AVAILABLE_CHATS)]
+
+    @model_validator(mode="after")
+    def _no_repeats(self) -> AvailableChatsIn:
+        ids = [chat.chat_id for chat in self.chats]
+        if len(ids) != len(set(ids)):
+            raise ValueError("a chat can appear only once")
+        return self
+
+
+class AvailableChatsStoredOut(BaseModel):
+    stored: int
+
+
+class AvailableChatOut(BaseModel):
+    chat_id: str
+    title: str
+    kind: ChatKind
+    private: bool
+
+
+# Why the list is (or is not) there: the three states the panel tells apart, plus the two before an
+# agent can speak. `chats` is empty unless `connection` is `connected`.
+TelegramConnection = Literal[
+    "connected", "disconnected", "unreachable", "agent_offline", "agent_not_paired"
+]
+
+
+class AvailableChatsOut(BaseModel):
+    """Channels the connected account can read, by name. Reading them proves nothing about the
+    right to publish: `publish_permission` is always `not_verified`."""
+
+    workspace_id: UUID
+    connection: TelegramConnection
+    chats: list[AvailableChatOut]
+    refreshed_at: datetime | None
+    refresh_pending: bool
+    max_chats: int
+    publish_permission: Literal["not_verified"]
+
+
 ProcessState = Literal["running", "stopped"]
 AgentAction = Literal["start", "stop"]
 AgentEvent = Literal["start_failed", "exited"]
@@ -187,6 +270,8 @@ class AgentStatusOut(BaseModel):
     paired: bool
     connected: bool
     process_state: Literal["running", "stopped", "unknown"]
+    # Same rule as the process state: `unknown` while the agent is silent (or too old to say).
+    telegram_state: Literal["connected", "disconnected", "unreachable", "unknown"]
     pending_action: AgentAction | None
     last_seen_at: datetime | None
     last_event: AgentEvent | None
@@ -221,6 +306,12 @@ class AgentSync(BaseModel):
     completed_command_id: int | None = Field(default=None, ge=1, strict=True)
     last_event: AgentEvent | None = None
     closing: bool = Field(default=False, strict=True)
+    # Absent in agents that predate the Telegram connection: the state is then left as it was.
+    telegram_state: TelegramState | None = None
+    # True while the names this API holds may be of an account that is no longer the one on the
+    # PC (it was changed and the new account's list has not arrived): they are dropped, and the
+    # state is left alone, since the new account may well be connected.
+    chats_stale: bool = Field(default=False, strict=True)
 
 
 class AgentCommandOut(BaseModel):
@@ -231,6 +322,8 @@ class AgentCommandOut(BaseModel):
 class AgentSyncOut(BaseModel):
     command: AgentCommandOut | None
     poll_interval_seconds: int
+    # The owner asked, in the panel, for a new reading of the channel list.
+    refresh_chats: bool = False
 
 
 class HealthOut(BaseModel):

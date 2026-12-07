@@ -8,6 +8,7 @@ import { useSession } from "@/lib/session";
 import { useAsync } from "@/lib/use-async";
 
 import { ErrorView, LoadingView } from "./states";
+import { TelegramChatPicker, useAvailableChats } from "./telegram-chat-picker";
 
 /** Same shape the API and the bot accept; the API stays the authority, this only saves a trip. */
 export const CHAT_ID_PATTERN = /^-100[1-9][0-9]{0,14}$/;
@@ -89,11 +90,25 @@ function ChatIdForm({
 }
 
 /**
- * Manual registry of Telegram channels: source channels and one test destination. What is shown
- * is what the API answered; saving an id never claims that the bot can reach the chat.
+ * Registry of Telegram channels: source channels and one test destination, picked by name from
+ * what the account on the owner's PC can read, or typed as an id. Both register the same thing.
+ * What is shown is what the API answered; saving never claims that the bot can reach the chat.
  */
-export function TelegramChannelsCard({ workspaceId }: { workspaceId: string }) {
+export function TelegramChannelsCard({
+  workspaceId,
+  pollMs = 5000,
+}: {
+  workspaceId: string;
+  pollMs?: number;
+}) {
   const { api } = useSession();
+  const available = useAvailableChats(workspaceId, pollMs);
+  const names = new Map(
+    (available.data?.connection === "connected" ? available.data.chats : []).map((chat) => [
+      chat.chat_id,
+      chat.title,
+    ]),
+  );
   const loaded = useAsync(() => api.getTelegramChannels(workspaceId));
   const [latest, setLatest] = useState<TelegramChannels | null>(null);
   const [notice, setNotice] = useState<Notice>(null);
@@ -120,12 +135,44 @@ export function TelegramChannelsCard({ workspaceId }: { workspaceId: string }) {
     }
   }
 
+  /** Several sources, one registration each, stopping at the first refusal. */
+  async function addMany(chatIds: string[], saved: (chatId: string) => void): Promise<void> {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setNotice(null);
+    let added = 0;
+    try {
+      for (const chatId of chatIds) {
+        try {
+          setLatest(await api.addSourceChannel(workspaceId, chatId));
+        } catch (error) {
+          setNotice({
+            kind: "error",
+            text: `${added} de ${chatIds.length} canais adicionados. ${describeError(error)}`,
+          });
+          return;
+        }
+        added += 1;
+        saved(chatId);
+      }
+      setNotice({
+        kind: "ok",
+        text: added === 1 ? "1 canal de origem adicionado." : `${added} canais de origem adicionados.`,
+      });
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+  }
+
   return (
     <section className="card" aria-labelledby="telegram-channels-title">
       <h2 id="telegram-channels-title">Canais do Telegram</h2>
       <p className="muted">
-        Cadastro manual de IDs, salvo no servidor. Salvar o cadastro não comprova que o bot tem
-        acesso ao canal: nenhuma conexão com o Telegram é feita nesta etapa.
+        Cadastro salvo no servidor, por nome (a partir da conta conectada no seu PC) ou por ID.
+        Salvar o cadastro não comprova que o bot tem acesso ao canal: o servidor não fala com o
+        Telegram.
       </p>
       {loaded.status === "loading" && config === null ? (
         <LoadingView label="Carregando canais…" />
@@ -135,6 +182,17 @@ export function TelegramChannelsCard({ workspaceId }: { workspaceId: string }) {
       ) : null}
       {config !== null ? (
         <>
+          <TelegramChatPicker
+            workspaceId={workspaceId}
+            available={available}
+            config={config}
+            busy={busy}
+            onAddSources={addMany}
+            onSetDestination={(chatId) =>
+              run(() => api.setDestinationChannel(workspaceId, chatId), "Destino salvo.")
+            }
+          />
+
           <h3>Canais de origem</h3>
           {config.sources.length === 0 ? (
             <p className="muted">Nenhum canal de origem cadastrado.</p>
@@ -142,7 +200,10 @@ export function TelegramChannelsCard({ workspaceId }: { workspaceId: string }) {
             <ul className="channel-list" aria-label="Canais de origem cadastrados">
               {config.sources.map((source) => (
                 <li key={source.chat_id} className="channel-row">
-                  <code>{source.chat_id}</code>
+                  <span>
+                    {names.has(source.chat_id) ? <strong>{names.get(source.chat_id)} </strong> : null}
+                    <code>{source.chat_id}</code>
+                  </span>
                   <button
                     type="button"
                     className="button button-secondary"
@@ -178,9 +239,14 @@ export function TelegramChannelsCard({ workspaceId }: { workspaceId: string }) {
           <h3>Canal privado de teste</h3>
           <p className="muted">
             {config.destination
-              ? "Destino salvo. Para trocar, informe outro ID e salve."
+              ? "Destino salvo. Para trocar, escolha outro canal acima ou informe outro ID e salve."
               : "Nenhum canal privado de teste cadastrado."}
           </p>
+          {config.destination && names.has(config.destination.chat_id) ? (
+            <p>
+              <strong>{names.get(config.destination.chat_id)}</strong>
+            </p>
+          ) : null}
           <ChatIdForm
             // A saved destination remounts the form, so the field shows what the server holds.
             key={config.destination?.chat_id ?? "none"}

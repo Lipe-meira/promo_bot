@@ -7,6 +7,8 @@ from collections.abc import Callable
 from typing import Protocol
 
 from promo_agent.client import Command, NotPaired, RateLimited, SyncReply, Unreachable
+from promo_agent.telegram_monitor import Reading
+from promo_agent.telegram_port import Chat
 
 _FIRST_BACKOFF = 3.0
 _MAX_BACKOFF = 15.0
@@ -22,7 +24,23 @@ class Client(Protocol):
         completed_command_id: int | None = None,
         last_event: str | None = None,
         closing: bool = False,
+        telegram_state: str | None = None,
+        chats_stale: bool = False,
     ) -> SyncReply: ...
+
+    def put_chats(self, chats: list[Chat]) -> str: ...
+
+
+class Telegram(Protocol):
+    """The watcher of the Telegram session, seen from the loop: it only reads conclusions."""
+
+    @property
+    def state(self) -> str | None: ...
+    @property
+    def chats_stale(self) -> bool: ...
+    def pending(self) -> Reading | None: ...
+    def delivered(self, reading: Reading, *, stored: bool = True) -> None: ...
+    def request_refresh(self) -> None: ...
 
 
 class Process(Protocol):
@@ -44,8 +62,10 @@ class Runner:
         process: Process,
         log: Callable[[str], None],
         pause: Callable[[float], None] = time.sleep,
+        telegram: Telegram | None = None,
     ) -> None:
         self._client = client
+        self._telegram = telegram
         self._process = process
         self._log = log
         self._done: int | None = None
@@ -61,10 +81,25 @@ class Runner:
             self._event = "exited"
             self._log("O processo de teste terminou sozinho. Ele não será reiniciado.")
         self._settle_stop()
-        reply = self._client.sync(self._process.state, self._done, self._event)
+        if self._telegram is None:
+            reply = self._client.sync(self._process.state, self._done, self._event)
+        else:
+            reply = self._client.sync(
+                self._process.state,
+                self._done,
+                self._event,
+                telegram_state=self._telegram.state,
+                chats_stale=self._telegram.chats_stale,
+            )
         if not self._connected:
             self._connected = True
             self._log("Conectado à API.")
+        delay = self._apply(reply)
+        # After the command, never before: the list can wait, the panel's click cannot.
+        self._hand_over_chats(reply)
+        return delay
+
+    def _apply(self, reply: SyncReply) -> float:
         command = reply.command
         # The same command may arrive twice (a lost report): it is never run twice.
         if command is None or command.id == self._done:
@@ -77,6 +112,26 @@ class Runner:
             return reply.poll_seconds
         self._start(command)
         return 0.0  # report the result at once
+
+    def _hand_over_chats(self, reply: SyncReply) -> None:
+        if self._telegram is None:
+            return
+        if reply.refresh_chats:
+            self._telegram.request_refresh()
+        reading = self._telegram.pending()
+        if reading is None or self._telegram.state != "connected":
+            return
+        try:
+            outcome = self._client.put_chats(reading.chats)
+        except Unreachable:
+            return  # the exchange itself worked: the list is sent again on the next one
+        if outcome == "stored":
+            self._telegram.delivered(reading)
+        elif outcome == "invalid":
+            # Sending the same list again could only be refused again; and nothing was stored,
+            # so the names the API may still hold stay reported as stale.
+            self._telegram.delivered(reading, stored=False)
+            self._log("A API recusou a lista de canais; ela não será reenviada.")
 
     def _begin_stop(self, command: Command) -> bool:
         """Ask the process to leave; True if it already has."""
