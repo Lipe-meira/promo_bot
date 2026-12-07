@@ -162,3 +162,13 @@ em `510e4da`), sem banco nem credencial reais. `git diff --check` limpo (só os 
 **Próximo passo:** concluir a revisão e conferir o CI do PR #23 (o ponto "troca de conta" do Draft está
 fechado em `510e4da`). Depois, confirmar com o proprietário
 a política de retenção dos nomes dos canais e decidir a migration, o deploy e o primeiro teste real do piloto.
+
+## Implantação no piloto (07/12/2026)
+
+- [PR #23](https://github.com/Lipe-meira/promo_bot/pull/23) integrado à `main` em `a912b2a89cae44076cb4d89257ca501cbccf734e`. A árvore é idêntica à ponta do PR (`16bfa6d1a1200fa9d4eb2b007ed574b5cbb95aa7`), que passou nos cinco checks.
+- Neon `promo-saas-dev`: revisão `0003` conferida antes da operação. SQL `0003:0004` gerado pelo Alembic e executado em uma transação com trava e guarda de revisão. Uma segunda consulta confirmou `0004`, a tabela `telegram_available_chats` e as três novas colunas em `agents`.
+- Render `promo-api-dev`: branch `codex/saas-backend-render-neon-prep` avançada por fast-forward para `a912b2a`. O deploy `dep-dcba4su8bjmc73cnliag` ficou `live` no mesmo SHA. `/healthz` retornou `status: ok` e `/readyz` retornou `status: ready` e `database: ok`.
+- Vercel `promo-bot-dev`: os 51 arquivos enviados em `apps/web` foram conferidos por SHA-1 contra a árvore do commit. O build de produção `dpl_4FTPLrSUhEK6oc42EWvNUg6aomNH` ficou `READY` e foi promovido para [o domínio do piloto](https://promo-bot-dev.vercel.app/dashboard). O domínio anterior apontava para `dpl_JAAJSzDrH63NB1AqMwd5pN8yzb9y`. Vercel Authentication continua em todos os deployments e o alias está sem bypass. A tela do Clerk abriu no navegador.
+- Próxima validação do operador: usar a versão atual do agente no Windows, fazer o login por QR no PC e confirmar que a conta, a lista e a seleção de canais aparecem no painel. Não houve login em conta real do Telegram, teste autenticado do dashboard nem execução do bot de ofertas.
+
+Registro publicado em `docs/pilot-telegram-rollout`. Consulte o SHA deste registro pelo Git.
