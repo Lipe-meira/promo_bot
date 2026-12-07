@@ -82,11 +82,15 @@ class MeOut(BaseModel):
     workspaces: list[WorkspaceSummary]
 
 
-ComponentState = Literal["not_provisioned", "not_connected", "not_configured"]
+# `unknown`: whoever would know (the agent on the PC) is silent; never presented as "not connected".
+ComponentState = Literal[
+    "not_provisioned", "not_connected", "not_configured", "connected", "unknown"
+]
 
 
 class ComponentStatus(BaseModel):
-    """Real state only. `last_heartbeat_at` stays null until a worker actually reports one."""
+    """Real state only. `last_heartbeat_at` is the last time the component that reports this state
+    was heard (the paired agent, for Telegram); null when nothing reports it."""
 
     state: ComponentState
     reason: str

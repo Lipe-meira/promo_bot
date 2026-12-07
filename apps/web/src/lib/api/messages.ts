@@ -23,7 +23,10 @@ const MESSAGES: Record<string, string> = {
   CHANNEL_IS_DESTINATION: "Este chat já é o canal privado de teste. Um chat não pode ser origem e destino.",
   DESTINATION_IS_SOURCE: "Este chat já é um canal de origem. Um chat não pode ser origem e destino.",
   NOT_READY: "O servidor ainda não está pronto. Tente em instantes.",
-  [NETWORK_ERROR]: "Não foi possível falar com o servidor. Verifique sua conexão.",
+  // The pilot API sleeps when idle and takes about a minute to wake: say so, rather than blame the
+  // owner's connection for what is usually the server waking up.
+  [NETWORK_ERROR]:
+    "Não foi possível falar com o servidor. Se ele estava em repouso, acordar leva cerca de 1 minuto: tente de novo em instantes e confira sua conexão.",
   [SESSION_CHANGED]: "Sua sessão mudou. Repita a ação.",
 };
 

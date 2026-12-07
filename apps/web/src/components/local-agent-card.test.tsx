@@ -167,6 +167,9 @@ describe("local agent card", () => {
     api.beforeReply = never;
 
     expect(await screen.findByText(/Não foi possível atualizar o estado/)).toBeVisible();
+    // Silence is most often the pilot server waking up: the owner is told to wait, not to fix
+    // a connection that works.
+    expect(screen.getByRole("alert")).toHaveTextContent(/em repouso.*cerca de 1 minuto/);
     expect(screen.getByText("desconhecido")).toBeVisible();
     expect(stop()).toBeDisabled();
 

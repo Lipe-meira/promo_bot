@@ -229,14 +229,39 @@ describe("dashboard", () => {
     expect(screen.queryByText(/Último sinal/)).not.toBeInTheDocument(); // no heartbeat, no claim
   });
 
+  it("tells the same Telegram story as the agent card, and keeps following it", async () => {
+    const id = api.workspaces.get("user_a")!.id;
+    api.setAgent(id, {
+      paired: true,
+      connected: true,
+      process_state: "stopped",
+      telegram_state: "connected",
+      last_seen_at: new Date().toISOString(),
+    });
+    render(workspacePage(<DashboardScreen statusPollMs={20} />));
+
+    const status = await screen.findByRole("region", { name: "Operação" });
+    expect(await within(status).findByText(/— Conectado/)).toBeVisible();
+    expect(within(status).getByText(/Último sinal/)).toBeVisible();
+    // A connected account is not a running bot.
+    expect(within(status).getByText("Nada em operação")).toBeVisible();
+
+    api.setAgent(id, { connected: false, process_state: "unknown", telegram_state: "unknown" });
+
+    // Silence is unknown, never "not connected"; and no old heartbeat is shown as current.
+    expect(await within(status).findByText(/— Desconhecido/)).toBeVisible();
+    expect(within(status).queryByText(/— Conectado/)).not.toBeInTheDocument();
+    expect(within(status).queryByText(/Último sinal/)).not.toBeInTheDocument();
+  });
+
   it("lists capabilities as unavailable with their reasons, and offers no operational action", async () => {
     render(workspacePage(<DashboardScreen />));
 
     const section = await screen.findByRole("region", { name: "Recursos" });
-    expect(await within(section).findByText("Conexão com o Telegram")).toBeVisible();
-    expect(within(section).getByText("O login por QR ainda não foi implementado.")).toBeVisible();
-    expect(within(section).getAllByText("Indisponível")).toHaveLength(2);
-    expect(within(section).getAllByText("Disponível")).toHaveLength(1);
+    expect(await within(section).findByText(/Conexão com o Telegram no seu PC/)).toBeVisible();
+    expect(within(section).getByText("Os workers hospedados ainda não existem.")).toBeVisible();
+    expect(within(section).getAllByText("Indisponível")).toHaveLength(1);
+    expect(within(section).getAllByText("Disponível")).toHaveLength(2);
     // Nothing here operates the bot. The one control of the dashboard pairs the local agent,
     // which only ever runs a harmless test process.
     expect(within(section).queryByRole("button")).not.toBeInTheDocument();
@@ -251,7 +276,7 @@ describe("dashboard", () => {
 
     const status = await screen.findByRole("region", { name: "Operação" });
     expect(await within(status).findByRole("alert")).toHaveTextContent("ainda não está pronto");
-    expect(await screen.findByText("Conexão com o Telegram")).toBeVisible();
+    expect(await screen.findByText(/Conexão com o Telegram no seu PC/)).toBeVisible();
 
     api.failPath = null;
     await userEvent.click(within(status).getByRole("button", { name: "Tentar novamente" }));

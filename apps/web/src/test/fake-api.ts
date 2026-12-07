@@ -50,10 +50,8 @@ export const CAPABILITIES: Capability[] = [
   { key: "workspace_settings", title: "Configurações do workspace", available: true },
   {
     key: "telegram_connection",
-    title: "Conexão com o Telegram",
-    available: false,
-    reason_code: "REQUIRES_SECRET_VAULT",
-    reason: "O login por QR ainda não foi implementado.",
+    title: "Conexão com o Telegram no seu PC (agente local, somente leitura)",
+    available: true,
   },
   {
     key: "relay_automation",
@@ -175,11 +173,23 @@ export class FakeApi {
     }
     if (method === "GET" && match[2] === "/status") {
       const off = (state: string, reason: string) => ({ state, reason, last_heartbeat_at: null });
+      // Same rules as the API: the Telegram line is the paired agent's, unknown while it is silent.
+      const agent = this.agents.get(own.id) ?? NO_AGENT;
+      const heard = { last_heartbeat_at: agent.last_seen_at };
+      const telegram = !agent.paired
+        ? off("not_connected", "Nenhum agente pareado.")
+        : !agent.connected
+          ? off("unknown", "Agente sem contato.")
+          : agent.telegram_state === "connected"
+            ? { state: "connected", reason: "Conta conectada no PC, somente leitura.", ...heard }
+            : agent.telegram_state === "unreachable"
+              ? { state: "unknown", reason: "O Telegram não respondeu.", ...heard }
+              : { state: "not_connected", reason: "Sem sessão do Telegram no PC.", ...heard };
       return json(200, {
         workspace_id: own.id,
         operational: false,
         worker: off("not_provisioned", "Nenhum worker foi provisionado."),
-        telegram: off("not_connected", "Nenhuma sessão do Telegram está conectada."),
+        telegram,
         aliexpress: off("not_configured", "Nenhuma credencial AliExpress foi configurada."),
         checked_at: new Date().toISOString(),
       });

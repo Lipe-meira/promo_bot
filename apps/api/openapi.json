@@ -2129,7 +2129,9 @@
             "enum": [
               "not_provisioned",
               "not_connected",
-              "not_configured"
+              "not_configured",
+              "connected",
+              "unknown"
             ],
             "title": "State"
           },
@@ -2156,7 +2158,7 @@
           "reason"
         ],
         "title": "ComponentStatus",
-        "description": "Real state only. `last_heartbeat_at` stays null until a worker actually reports one."
+        "description": "Real state only. `last_heartbeat_at` is the last time the component that reports this state\nwas heard (the paired agent, for Telegram); null when nothing reports it."
       },
       "DestinationOut": {
         "properties": {

@@ -547,14 +547,15 @@ export interface components {
         };
         /**
          * ComponentStatus
-         * @description Real state only. `last_heartbeat_at` stays null until a worker actually reports one.
+         * @description Real state only. `last_heartbeat_at` is the last time the component that reports this state
+         *     was heard (the paired agent, for Telegram); null when nothing reports it.
          */
         ComponentStatus: {
             /**
              * State
              * @enum {string}
              */
-            state: "not_provisioned" | "not_connected" | "not_configured";
+            state: "not_provisioned" | "not_connected" | "not_configured" | "connected" | "unknown";
             /** Reason */
             reason: string;
             /** Last Heartbeat At */
