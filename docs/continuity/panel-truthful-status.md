@@ -8,6 +8,10 @@ gravação da escolha de canais. Nada aqui liga o bot ao painel.
 **Branch:** `codex/panel-truthful-status`, criada de `origin/main` em `a912b2a` (merge do PR #23). Nenhum PR
 aberto cobria a tarefa (#22 e #9 continuam Draft e não são trabalho pendente desta frente).
 
+**Publicação (07/12/2026):** branch publicada; último SHA confirmado no remoto antes deste registro:
+`696c5b9290d6a0d7726cfc05d1c8ced2433a87a7`. Revisão no [PR #24 (Draft)](https://github.com/Lipe-meira/promo_bot/pull/24);
+o estado do CI fica na aba Checks. Merge e deploy dependem de autorização.
+
 ## O que mudou
 
 - **API** (`capabilities.py`, `schemas.py`, `app.py`, `local_agent.py`): `telegram_connection` e
