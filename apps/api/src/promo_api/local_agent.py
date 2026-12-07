@@ -142,6 +142,12 @@ async def _current(session: AsyncSession, workspace_id: UUID) -> AgentStatusOut:
     )
 
 
+async def current(session: AsyncSession, workspace_id: UUID) -> AgentStatusOut:
+    """The agent's status for a workspace whose membership the caller has already checked."""
+
+    return await _current(session, workspace_id)
+
+
 async def get_for_user(session: AsyncSession, user_id: UUID, workspace_id: UUID) -> AgentStatusOut:
     await _authorize(session, user_id, workspace_id, lock=False)
     return await _current(session, workspace_id)

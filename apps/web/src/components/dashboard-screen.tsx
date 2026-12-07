@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect } from "react";
+
 import type { Capability, ComponentStatus } from "@/lib/api/types";
 import { describeError } from "@/lib/api/messages";
 import { useSession } from "@/lib/session";
@@ -13,6 +15,8 @@ const STATE_LABELS: Record<ComponentStatus["state"], string> = {
   not_provisioned: "Não provisionado",
   not_connected: "Não conectado",
   not_configured: "Não configurado",
+  connected: "Conectado",
+  unknown: "Desconhecido",
 };
 
 const COMPONENTS = [
@@ -21,7 +25,10 @@ const COMPONENTS = [
   ["aliexpress", "AliExpress"],
 ] as const;
 
-export function DashboardScreen() {
+/** How often the status is read again while the page is visible: it follows the agent's reports. */
+const STATUS_POLL_MS = 15_000;
+
+export function DashboardScreen({ statusPollMs = STATUS_POLL_MS }: { statusPollMs?: number }) {
   const workspace = useWorkspaceSummary();
   return (
     <>
@@ -29,16 +36,26 @@ export function DashboardScreen() {
         <h1>{workspace.name}</h1>
         <p className="muted">Estado real do seu workspace.</p>
       </header>
-      <StatusSection workspaceId={workspace.id} />
+      <StatusSection workspaceId={workspace.id} pollMs={statusPollMs} />
       <LocalAgentCard workspaceId={workspace.id} />
       <CapabilitiesSection workspaceId={workspace.id} />
     </>
   );
 }
 
-function StatusSection({ workspaceId }: { workspaceId: string }) {
+function StatusSection({ workspaceId, pollMs }: { workspaceId: string; pollMs: number }) {
   const { api } = useSession();
   const status = useAsync(() => api.getStatus(workspaceId));
+  const { reload } = status;
+
+  // Read once is not enough: the Telegram line follows the agent, which changes while the page is
+  // open. A hidden page reads nothing.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (!document.hidden) reload();
+    }, pollMs);
+    return () => clearInterval(timer);
+  }, [reload, pollMs]);
 
   return (
     <section className="card" aria-labelledby="status-title">

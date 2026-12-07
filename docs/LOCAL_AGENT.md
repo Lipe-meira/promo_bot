@@ -138,6 +138,30 @@ promo-agent run  ── estado do Telegram + lista de canais (só nomes) ──�
 No Dashboard o estado do Telegram aparece no cartão do agente, só com o agente conectado. Em **Configurações →
 Canais do Telegram** o seletor mostra o mesmo selo com a instrução do que fazer.
 
+A seção **Operação** do Dashboard conta a mesma história, relida a cada 15 s com a página visível: Telegram
+**Conectado** (com o último sinal do agente), **Não conectado** (sem agente pareado ou sem sessão no PC) ou
+**Desconhecido** (agente sem contato, ou Telegram sem resposta na última verificação). "Conectado" é a sessão
+**do agente**, somente leitura: o bot usa outra sessão e continua sem ligação com o painel, por isso a seção segue
+dizendo **Nada em operação**. Em **Recursos**, a conexão no PC e a escolha de canais pelo nome aparecem como
+disponíveis, com os limites no próprio título.
+
+### Conferir a escolha de canais no piloto
+
+Roteiro manual, sem publicar nada (o bot não lê essa escolha):
+
+1. Com `promo-agent run` em execução e o selo **Conectado ao Telegram**, abra **Configurações → Canais do
+   Telegram** e espere a lista (ou clique em **Atualizar lista**).
+2. Marque uma origem e escolha o canal privado de teste como destino; clique em **Adicionar** e em **Usar como
+   canal privado de teste**.
+3. Recarregue a página (F5) e abra-a em outra aba: as mesmas origens e o mesmo destino devem aparecer como
+   "origem cadastrada" e "destino cadastrado", com os IDs iguais aos da lista.
+4. Pare o agente (Ctrl+C) e recarregue: os nomes somem (agente offline), mas origens e destino **continuam
+   cadastrados** pelos IDs. Ao voltar o agente, os nomes reaparecem.
+5. Remova uma origem e recarregue: ela não volta.
+
+Se o passo 3 ou 4 falhar, anote a hora e o que a tela mostrou: a gravação usa as mesmas rotas de
+`telegram-channels` do cadastro manual, cobertas pelos testes com PostgreSQL.
+
 ### Escolher canais pelo nome
 
 - O agente lê os diálogos da conta, **só canais e supergrupos** (até 500; ids no formato do cadastro), e envia

@@ -628,3 +628,76 @@ async def test_the_manual_registry_does_not_depend_on_the_list_or_on_telegram(
     body = destination.json()
     assert body["access_status"] == "not_verified"
     assert [s["chat_id"] for s in body["sources"]] == ["-1001000000777", OFFERS["chat_id"]]
+
+
+# --- the workspace status tells the same story as the agent card -----------------------------
+
+
+async def status_of(who: Owner) -> dict[str, Any]:
+    response = await who.client.get(
+        f"/v1/workspaces/{who.workspace_id}/status", headers=who.headers
+    )
+    assert response.status_code == 200, response.text
+    body: dict[str, Any] = response.json()
+    return body
+
+
+async def test_the_status_says_telegram_is_not_connected_while_no_agent_is_paired(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+
+    telegram = (await status_of(alice))["telegram"]
+
+    assert telegram["state"] == "not_connected"
+    assert telegram["last_heartbeat_at"] is None
+    assert "agente" in telegram["reason"]
+
+
+@pytest.mark.parametrize(
+    ("reported", "shown"),
+    [("connected", "connected"), ("disconnected", "not_connected"), ("unreachable", "unknown")],
+)
+async def test_the_status_follows_what_the_online_agent_reports_about_telegram(
+    client: httpx.AsyncClient,
+    engine: AsyncEngine,
+    make_token: TokenFactory,
+    reported: str,
+    shown: str,
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.pair()
+    await alice.report(reported)
+
+    body = await status_of(alice)
+    agent = await alice.agent_view()
+
+    assert body["telegram"]["state"] == shown
+    assert body["telegram"]["last_heartbeat_at"] == agent["last_seen_at"] is not None
+    assert body["operational"] is False  # a connected account does not mean a running bot
+
+
+async def test_the_status_never_calls_a_silent_agents_telegram_connected_or_disconnected(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    await alice.connected(OFFERS)
+    await execute(engine, "UPDATE agents SET last_seen_at = now() - interval '1 minute'")
+
+    telegram = (await status_of(alice))["telegram"]
+
+    assert telegram["state"] == "unknown"
+    assert telegram["last_heartbeat_at"] is None
+
+
+async def test_one_owners_agent_never_shows_up_in_the_status_of_another(
+    client: httpx.AsyncClient, engine: AsyncEngine, make_token: TokenFactory
+) -> None:
+    alice = await owner(client, engine, make_token)
+    bob = await owner(client, engine, make_token, BOB)
+    await alice.connected(OFFERS)
+
+    assert (await status_of(alice))["telegram"]["state"] == "connected"
+    assert (await status_of(bob))["telegram"]["state"] == "not_connected"
+    outsider = await client.get(f"/v1/workspaces/{alice.workspace_id}/status", headers=bob.headers)
+    assert outsider.status_code == 404

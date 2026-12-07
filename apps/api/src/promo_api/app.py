@@ -237,7 +237,7 @@ def create_app(
     )
     async def get_status(db: Db, user: CurrentUser, workspace_id: UUID) -> WorkspaceStatusOut:
         workspace = await workspaces.get_for_user(db, user.id, workspace_id)
-        return workspace_status(workspace.id)
+        return workspace_status(workspace.id, await local_agent.current(db, workspace.id))
 
     @app.get(
         "/v1/workspaces/{workspace_id}/capabilities",
