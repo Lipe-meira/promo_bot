@@ -10,6 +10,8 @@ os bloqueios de infraestrutura, sem ampliar as autorizações dos checkpoints an
 O [checkpoint do agente local](local-agent.md) cobre o controle de um processo de teste no PC pelo painel.
 O [checkpoint do Telegram pelo agente local](telegram-connect.md) cobre a conexão da conta no PC e a escolha
 de canais por nome (branch local, sem publicação, sem teste com conta real).
+O [checkpoint do painel fiel ao estado real](panel-truthful-status.md) cobre a T1 do roadmap da auditoria
+de 07/12/2026 (Dashboard coerente com o agente, aviso de API acordando, roteiro de conferência dos canais).
 O [checkpoint da preparação do backend](saas-backend.md) cobre a API em Render Free + Neon Free
 (piloto de desenvolvimento validado, código e CI na `main`; ver o checkpoint para o estado atual), também sem
 ampliar autorizações.
